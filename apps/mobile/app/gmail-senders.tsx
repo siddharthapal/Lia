@@ -18,18 +18,23 @@ import { router } from 'expo-router';
 import { GlassBackground, GlassCard, GlassPill } from '@/components/ui/Glass';
 import { apiRequest } from '@/lib/api';
 
+interface GmailConnection {
+  id: string;
+  email_address: string;
+  sync_status: string;
+  last_synced_at: string | null;
+}
+
 interface GmailStatus {
   connected: boolean;
-  connection: {
-    id: string;
-    email_address: string;
-    sync_status: string;
-    last_synced_at: string | null;
-  } | null;
+  connection: GmailConnection | null;
+  connections: GmailConnection[];
 }
 
 interface SenderItem {
   id: string;
+  connection_id?: string;
+  inbox_email?: string | null;
   email_address: string;
   display_name: string | null;
   message_count: number;
@@ -46,6 +51,7 @@ export default function GmailSendersScreen() {
   const [gmailStatus, setGmailStatus] = useState<GmailStatus | null>(null);
   const [senders, setSenders] = useState<SenderItem[]>([]);
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'excluded'>('all');
+  const [selectedInboxId, setSelectedInboxId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [manualEmail, setManualEmail] = useState('');
   const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
@@ -199,16 +205,32 @@ export default function GmailSendersScreen() {
     }
   }
 
-  async function handleDisconnect() {
-    setLoadingLabel('Disconnecting...');
-    try {
-      await apiRequest('/gmail/disconnect', { method: 'DELETE' });
-      await loadData();
-    } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Disconnect failed');
-    } finally {
-      setLoadingLabel(null);
-    }
+  async function handleDisconnect(conn?: GmailConnection) {
+    const label = conn?.email_address ?? 'this Gmail account';
+    Alert.alert(
+      'Disconnect Gmail?',
+      `Stop syncing ${label}? Existing obligations will stay in your history.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Disconnect',
+          style: 'destructive',
+          onPress: async () => {
+            setLoadingLabel('Disconnecting...');
+            try {
+              const qs = conn?.id ? `?connection_id=${conn.id}` : '';
+              await apiRequest(`/gmail/disconnect${qs}`, { method: 'DELETE' });
+              if (conn?.id && selectedInboxId === conn.id) setSelectedInboxId(null);
+              await loadData();
+            } catch (err) {
+              Alert.alert('Error', err instanceof Error ? err.message : 'Disconnect failed');
+            } finally {
+              setLoadingLabel(null);
+            }
+          },
+        },
+      ]
+    );
   }
 
   async function handlePermission(senderId: string, status: 'approved' | 'excluded') {
@@ -240,7 +262,10 @@ export default function GmailSendersScreen() {
     }
   }
 
+  const connections = gmailStatus?.connections ?? (gmailStatus?.connection ? [gmailStatus.connection] : []);
+
   const filteredSenders = senders.filter((s) => {
+    if (selectedInboxId && s.connection_id !== selectedInboxId) return false;
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return (
@@ -272,18 +297,35 @@ export default function GmailSendersScreen() {
 
         <GlassCard accentColor="#0284C7">
           <Text style={styles.cardTitle}>
-            {gmailStatus?.connected
-              ? `Connected: ${gmailStatus.connection?.email_address}`
+            {connections.length > 0
+              ? `Connected Inboxes (${connections.length})`
               : 'Connect Your Gmail'}
           </Text>
           <Text style={styles.cardSub}>
             Stage 1 scans sender metadata only. Only senders you explicitly approve will ever have
-            their email bodies processed by AI. (Sender filtering is enforced at the LifeAdmin
-            backend level.)
+            their email bodies processed by AI.
           </Text>
 
-          {gmailStatus?.connected ? (
+          {connections.length > 0 ? (
             <View style={styles.btnCol}>
+              {/* Connected Gmail Accounts List */}
+              {connections.map((conn) => (
+                <View key={conn.id} style={styles.accountRow}>
+                  <View style={styles.accountLeft}>
+                    <View style={styles.connectedDot} />
+                    <Text style={styles.accountEmail} numberOfLines={1}>
+                      {conn.email_address}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => handleDisconnect(conn)}
+                    disabled={loading}
+                    style={styles.disconnectMini}>
+                    <Text style={styles.disconnectMiniText}>Remove</Text>
+                  </Pressable>
+                </View>
+              ))}
+
               <Pressable
                 style={({ pressed }) => [styles.primaryBtnOuter, pressed && { opacity: 0.8 }]}
                 onPress={handleScanApprovedEmails}
@@ -315,14 +357,18 @@ export default function GmailSendersScreen() {
                       <Text style={styles.secondaryText}>Finding...</Text>
                     </View>
                   ) : (
-                    <Text style={styles.secondaryText}>Find More Senders</Text>
+                    <Text style={styles.secondaryText}>Find Senders</Text>
                   )}
                 </Pressable>
                 <Pressable
-                  style={({ pressed }) => [styles.dangerBtn, pressed && { opacity: 0.75 }]}
-                  onPress={handleDisconnect}
+                  style={({ pressed }) => [
+                    styles.addAccountBtn,
+                    { flex: 1 },
+                    pressed && { opacity: 0.75 },
+                  ]}
+                  onPress={handleConnectGmail}
                   disabled={loading}>
-                  <Text style={styles.dangerText}>Disconnect</Text>
+                  <Text style={styles.addAccountText}>+ Add Gmail</Text>
                 </Pressable>
               </View>
 
@@ -363,6 +409,26 @@ export default function GmailSendersScreen() {
 
         <GlassCard accentColor="#7C3AED">
           <Text style={styles.cardTitle}>Sender Allowlist ({approvedCount} approved)</Text>
+          {connections.length > 1 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}>
+              <GlassPill
+                label="All Inboxes"
+                active={selectedInboxId === null}
+                onPress={() => setSelectedInboxId(null)}
+              />
+              {connections.map((c) => (
+                <GlassPill
+                  key={c.id}
+                  label={c.email_address.split('@')[0]}
+                  active={selectedInboxId === c.id}
+                  onPress={() => setSelectedInboxId(c.id)}
+                />
+              ))}
+            </ScrollView>
+          ) : null}
           <View style={styles.filterRow}>
             {(['all', 'pending', 'approved', 'excluded'] as const).map((f) => (
               <GlassPill
@@ -420,6 +486,9 @@ export default function GmailSendersScreen() {
                   </Text>
                   <Text style={styles.senderMeta}>
                     {sender.email_address} • {sender.message_count} msgs
+                    {connections.length > 1 && sender.inbox_email
+                      ? ` • via ${sender.inbox_email.split('@')[0]}`
+                      : ''}
                     {sender.permission?.assigned_category
                       ? ` • ${sender.permission.assigned_category}`
                       : ''}
@@ -459,6 +528,38 @@ const styles = StyleSheet.create({
   cardSub: { fontSize: 13, color: '#475569', paddingLeft: 6, marginBottom: 12, lineHeight: 19 },
   btnCol: { gap: 10 },
   btnRow: { flexDirection: 'row', gap: 10 },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+  },
+  accountLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  connectedDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#059669' },
+  accountEmail: { fontSize: 13, fontWeight: '700', color: '#0F172A', flex: 1 },
+  disconnectMini: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: 'rgba(220, 38, 38, 0.08)',
+  },
+  disconnectMiniText: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
+  addAccountBtn: {
+    backgroundColor: 'rgba(14, 165, 233, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(2, 132, 199, 0.35)',
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+  },
+  addAccountText: { color: '#0369A1', fontWeight: '700', fontSize: 14 },
   primaryBtnOuter: { borderRadius: 12, overflow: 'hidden' },
   primaryBtn: { paddingVertical: 13, paddingHorizontal: 14, alignItems: 'center' },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

@@ -117,50 +117,62 @@ async def get_gmail_status(
         .select("id, provider, email_address, sync_status, last_synced_at, last_error, created_at")
         .eq("user_id", current_user.user_id)
         .neq("sync_status", "disconnected")
-        .limit(1)
+        .order("created_at")
         .execute()
     )
-    if not resp.data:
-        return {"connected": False, "connection": None}
-    return {"connected": True, "connection": resp.data[0]}
+    connections = resp.data or []
+    return {
+        "connected": len(connections) > 0,
+        "connection": connections[0] if connections else None,
+        "connections": connections,
+    }
 
 
 @router.post("/sync")
 async def trigger_gmail_sync(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    connection_id: str | None = Query(default=None),
 ) -> dict[str, Any]:
     client = get_supabase_admin()
-    resp = (
+    query = (
         client.table("email_connections")
         .select("*")
         .eq("user_id", current_user.user_id)
         .neq("sync_status", "disconnected")
-        .limit(1)
-        .execute()
     )
-    if not resp.data:
+    if connection_id:
+        query = query.eq("id", connection_id)
+    conns = query.execute().data or []
+    if not conns:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active Gmail connection")
 
-    counts = await sync_connection_messages(
-        user_id=current_user.user_id,
-        connection=resp.data[0],
-        supabase_client=client,
-    )
-    return {"status": "ok", **counts}
+    totals = {"queued": 0, "skipped_unapproved": 0, "ignored_noise": 0, "already_seen": 0}
+    for conn in conns:
+        counts = await sync_connection_messages(
+            user_id=current_user.user_id,
+            connection=conn,
+            supabase_client=client,
+        )
+        for k in totals:
+            totals[k] += counts.get(k, 0)
+    return {"status": "ok", "accounts_synced": len(conns), **totals}
 
 
 @router.delete("/disconnect")
 async def disconnect_gmail(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    connection_id: str | None = Query(default=None),
 ) -> dict[str, str]:
     client = get_supabase_admin()
-    resp = (
+    query = (
         client.table("email_connections")
         .select("*")
         .eq("user_id", current_user.user_id)
         .neq("sync_status", "disconnected")
-        .execute()
     )
+    if connection_id:
+        query = query.eq("id", connection_id)
+    resp = query.execute()
     for conn in resp.data or []:
         try:
             await revoke_google_token(decrypt_secret(conn["access_token_enc"]))

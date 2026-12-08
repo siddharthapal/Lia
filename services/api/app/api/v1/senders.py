@@ -28,45 +28,54 @@ class SenderPermissionUpdate(BaseModel):
 async def discover_senders(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     q: str | None = Query(default=None, max_length=100),
+    connection_id: str | None = Query(default=None),
 ) -> dict[str, Any]:
     client = get_supabase_admin()
-    conn_resp = (
+    query = (
         client.table("email_connections")
         .select("*")
         .eq("user_id", current_user.user_id)
         .neq("sync_status", "disconnected")
-        .limit(1)
-        .execute()
     )
-    if not conn_resp.data:
+    if connection_id:
+        query = query.eq("id", connection_id)
+    conns = query.execute().data or []
+    if not conns:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connect Gmail before discovering senders")
 
-    discovered = await discover_senders_for_connection(
-        user_id=current_user.user_id,
-        connection=conn_resp.data[0],
-        supabase_client=client,
-        search_query=q,
-    )
-    return {"discovered_count": len(discovered), "senders": discovered}
+    all_discovered: list[dict[str, Any]] = []
+    for conn in conns:
+        discovered = await discover_senders_for_connection(
+            user_id=current_user.user_id,
+            connection=conn,
+            supabase_client=client,
+            search_query=q,
+        )
+        all_discovered.extend(discovered)
+    return {"discovered_count": len(all_discovered), "accounts_scanned": len(conns), "senders": all_discovered}
 
 
 @router.get("")
 async def list_senders(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     status_filter: str | None = Query(default=None, alias="status"),
+    connection_id: str | None = Query(default=None),
     q: str | None = Query(default=None),
 ) -> dict[str, Any]:
     client = get_supabase_admin()
     query = (
         client.table("senders")
         .select(
-            "id, email_address, domain, display_name, message_count, latest_message_at, "
+            "id, connection_id, email_address, domain, display_name, message_count, latest_message_at, "
             "suggested_category, suggestion_confidence, "
+            "email_connections(email_address), "
             "sender_permissions(id, status, assigned_category, is_manual, updated_at)"
         )
         .eq("user_id", current_user.user_id)
         .order("message_count", desc=True)
     )
+    if connection_id:
+        query = query.eq("connection_id", connection_id)
     if q:
         query = query.or_(f"email_address.ilike.%{q}%,display_name.ilike.%{q}%")
 
@@ -74,10 +83,13 @@ async def list_senders(
     items: list[dict[str, Any]] = []
     for row in rows:
         perms = row.pop("sender_permissions", []) or []
+        conn_info = row.pop("email_connections", None) or {}
+        if isinstance(conn_info, list):
+            conn_info = conn_info[0] if conn_info else {}
         perm = perms[0] if perms else {"status": "pending", "assigned_category": row.get("suggested_category")}
         if status_filter and perm.get("status") != status_filter:
             continue
-        items.append({**row, "permission": perm})
+        items.append({**row, "inbox_email": conn_info.get("email_address"), "permission": perm})
 
     return {"senders": items, "total": len(items)}
 

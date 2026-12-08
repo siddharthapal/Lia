@@ -326,13 +326,21 @@ async def process_queued_approved_emails(
         .select("*")
         .eq("user_id", user_id)
         .neq("sync_status", "disconnected")
-        .limit(1)
         .execute()
     )
-    if not conn_resp or not conn_resp.data:
+    conns = conn_resp.data or []
+    if not conns:
         return summary
-    connection = conn_resp.data[0]
-    access_token = await gmail_api.get_valid_access_token(connection, supabase_client)
+
+    tokens_by_conn_id: dict[str, str] = {}
+    for c in conns:
+        try:
+            tokens_by_conn_id[c["id"]] = await gmail_api.get_valid_access_token(c, supabase_client)
+        except Exception:
+            continue
+    if not tokens_by_conn_id:
+        return summary
+    fallback_token = next(iter(tokens_by_conn_id.values()))
 
     # Re-verify current approved sender list (PRD §7.2 Stage 2 rule #3)
     perms_resp = (
@@ -360,7 +368,8 @@ async def process_queued_approved_emails(
             return rec, None, None, PermissionError("revoked")
         async with sem:
             try:
-                full_msg = await gmail_api.fetch_message_full(access_token, email_msg["gmail_message_id"])
+                msg_token = tokens_by_conn_id.get(email_msg.get("connection_id") or "", fallback_token)
+                full_msg = await gmail_api.fetch_message_full(msg_token, email_msg["gmail_message_id"])
                 body_text = extract_clean_body_from_gmail_payload(full_msg)
                 ai_result, token_usage = await extractor_fn(
                     from_address=from_addr,
