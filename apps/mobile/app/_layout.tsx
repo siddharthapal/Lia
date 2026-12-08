@@ -55,6 +55,7 @@ function RootLayoutNav() {
         <Stack>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="gmail-senders" options={{ headerShown: false }} />
+          <Stack.Screen name="obligation/[id]" options={{ headerShown: false }} />
           <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'About LifeAdmin' }} />
         </Stack>
       </ThemeProvider>

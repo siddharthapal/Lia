@@ -67,7 +67,7 @@ def find_matching_obligation(
 
     candidates = (
         supabase_client.table("obligations")
-        .select("*")
+        .select("*, bill_details(amount)")
         .eq("owner_user_id", user_id)
         .eq("type", ext_type)
         .execute()
@@ -76,14 +76,30 @@ def find_matching_obligation(
     provider = (payload.get("provider_name") or "").lower().strip()
     title = (payload.get("title") or "").lower().strip()
     due_date = payload.get("due_date")
+    new_amount = payload.get("amount")
 
     for ob in candidates.data or []:
         if ob.get("status") in ("dismissed",):
             continue
         ob_title = (ob.get("title") or "").lower()
         name_match = (provider and provider in ob_title) or (title and title == ob_title)
-        if name_match and _dates_within_window(ob.get("due_date"), due_date, days=14):
-            return ob
+        if not (name_match and _dates_within_window(ob.get("due_date"), due_date, days=14)):
+            continue
+
+        # An already-paid bill on a different date is a separate payment (even if same amount)
+        if ext_type == "bill" and ob.get("status") == "paid":
+            different_date = bool(ob.get("due_date") and due_date and str(ob.get("due_date"))[:10] != str(due_date)[:10])
+            bd = ob.get("bill_details")
+            existing_amt = (bd[0] if isinstance(bd, list) and bd else (bd or {})).get("amount")
+            different_amount = (
+                existing_amt is not None
+                and new_amount is not None
+                and abs(float(existing_amt) - float(new_amount)) > 0.01
+            )
+            if different_date or different_amount:
+                continue
+
+        return ob
 
     return None
 
@@ -190,6 +206,12 @@ def materialize_obligation_from_payload(
         return ob_id, "updated"
 
     # Create brand-new Obligation + matching type detail row (PRD §8.2)
+    initial_status = "pending"
+    if action_type == "complete":
+        initial_status = "paid" if ext_type == "bill" else "completed"
+    elif action_type == "cancel":
+        initial_status = "cancelled"
+
     ob_resp = (
         supabase_client.table("obligations")
         .insert(
@@ -200,7 +222,7 @@ def materialize_obligation_from_payload(
                 "category": payload["category"],
                 "title": payload["title"],
                 "description": payload.get("description"),
-                "status": "pending",
+                "status": initial_status,
                 "priority": payload.get("priority", "medium"),
                 "due_date": payload.get("due_date"),
                 "visibility": "private",
@@ -241,7 +263,7 @@ def materialize_obligation_from_payload(
                 "amount": payload.get("amount"),
                 "currency": payload.get("currency", "CAD"),
                 "account_ref": payload.get("account_ref"),
-                "payment_status": "unpaid",
+                "payment_status": "paid" if initial_status == "paid" else "unpaid",
             }
         ).execute()
     elif ext_type == "renewal":
@@ -290,7 +312,8 @@ async def process_queued_approved_emails(
         supabase_client.table("email_processing_records")
         .select("*, email_messages!inner(*)")
         .eq("user_id", user_id)
-        .eq("status", "queued")
+        .in_("status", ["queued", "failed"])
+        .lt("retry_count", 3)
         .limit(limit)
         .execute()
     )

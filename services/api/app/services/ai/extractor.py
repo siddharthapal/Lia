@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Any
 
@@ -7,7 +8,8 @@ from app.core.config import settings
 from app.services.gmail.heuristics import PRD_CATEGORIES
 
 GEMINI_MODEL = "gemini-flash-lite-latest"
-GEMINI_ENDPOINT = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+GEMINI_FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
 SYSTEM_PROMPT = f"""You are LifeAdmin's household administration AI for Canadian families.
 Extract actionable household obligations from approved emails into strict JSON.
@@ -23,10 +25,10 @@ Rules:
 5. Resolve relative dates (like "next Friday") using the email's received_at date. Output ISO dates YYYY-MM-DD and ISO datetimes YYYY-MM-DDTHH:MM:SS.
 6. Default currency to "CAD" unless another currency (e.g. USD) is explicitly stated.
 7. Classify action_type accurately:
-   - "new": brand new obligation
+   - "new": brand new obligation or unpaid bill with an upcoming due date
    - "update": reschedules or modifies an existing booking/bill/renewal
    - "cancel": cancels an existing booking/event/subscription
-   - "complete": confirms payment received or obligation completed
+   - "complete": payment confirmation, receipt, "you made a payment", or completed obligation (NEVER classify a receipt/payment confirmation as "new")
    - "duplicate": reminder/re-confirmation of an already scheduled item
    - "info_only": useful notice with no required deadline/action
    - "none": promotional, spam, or irrelevant email
@@ -91,14 +93,34 @@ async def extract_from_email_with_gemini(
         },
     }
 
+    last_exc: Exception | None = None
+    data: dict[str, Any] | None = None
     async with httpx.AsyncClient(timeout=35) as client:
-        resp = await client.post(
-            GEMINI_ENDPOINT,
-            headers={"x-goog-api-key": key},
-            json=payload,
-        )
-        resp.raise_for_status()
-        data = resp.json()
+        for attempt, model_name in enumerate(GEMINI_FALLBACK_MODELS):
+            url = f"{GEMINI_BASE_URL}/{model_name}:generateContent"
+            try:
+                resp = await client.post(
+                    url,
+                    headers={"x-goog-api-key": key},
+                    json=payload,
+                )
+                if resp.status_code in (429, 500, 502, 503, 504):
+                    last_exc = httpx.HTTPStatusError(
+                        f"Transient HTTP {resp.status_code} from {model_name}",
+                        request=resp.request,
+                        response=resp,
+                    )
+                    await asyncio.sleep(0.6 * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                break
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_exc = exc
+                await asyncio.sleep(0.6 * (attempt + 1))
+
+    if data is None:
+        raise last_exc or RuntimeError("All Gemini extraction attempts failed")
 
     text_out = (
         data.get("candidates", [{}])[0]

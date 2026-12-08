@@ -86,6 +86,42 @@ export function GlassPill({ label, active = false, dotColor, onPress }: GlassPil
   return content;
 }
 
+interface GlassSegmentProps<T extends string> {
+  options: readonly T[];
+  value: T;
+  onChange: (val: T) => void;
+  badges?: Partial<Record<T, number>>;
+}
+
+export function GlassSegment<T extends string>({
+  options,
+  value,
+  onChange,
+  badges,
+}: GlassSegmentProps<T>) {
+  return (
+    <View style={styles.segmentTrack}>
+      {options.map((opt) => {
+        const active = opt === value;
+        const count = badges?.[opt];
+        return (
+          <Pressable
+            key={opt}
+            onPress={() => onChange(opt)}
+            style={[styles.segmentItem, active && styles.segmentItemActive]}>
+            <Text
+              style={[styles.segmentText, active && styles.segmentTextActive]}
+              numberOfLines={1}>
+              {opt}
+              {count && count > 0 ? ` (${count})` : ''}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   bgRoot: {
     flex: 1,
@@ -166,5 +202,38 @@ const styles = StyleSheet.create({
   },
   pillTextActive: {
     color: '#0369A1',
+  },
+  segmentTrack: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: 14,
+    backgroundColor: 'rgba(148, 163, 184, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.75)',
+  },
+  segmentItem: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentItemActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    shadowColor: '#64748B',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  segmentText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  segmentTextActive: {
+    color: '#0F172A',
+    fontWeight: '700',
   },
 });

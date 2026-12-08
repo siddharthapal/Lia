@@ -31,6 +31,10 @@ class FakeTableV3:
         self._filters.append(("in", key, vals))
         return self
 
+    def lt(self, key: str, val: object):
+        self._filters.append(("lt", key, val))
+        return self
+
     def limit(self, _n: int):
         return self
 
@@ -56,6 +60,8 @@ class FakeTableV3:
             if op == "neq" and row.get(k) == v:
                 return False
             if op == "in" and row.get(k) not in v:
+                return False
+            if op == "lt" and not (row.get(k, 0) < v):
                 return False
         return True
 
@@ -316,3 +322,55 @@ def test_pipeline_creates_bill_updates_reschedule_and_blocks_revoked_sender():
     dentist_event = fake_sb.db["event_details"][0]
     assert dentist_event["event_status"] == "rescheduled"
     assert dentist_event["start_at"].startswith("2026-12-18")
+
+
+def test_paid_bills_same_amount_different_days_stay_separate():
+    from app.services.ai.pipeline import find_matching_obligation
+
+    fake_sb = FakeSupabaseV3(
+        {
+            "email_messages": [],
+            "obligation_sources": [],
+            "obligations": [
+                {
+                    "id": "ob-paid-1",
+                    "owner_user_id": "u1",
+                    "type": "bill",
+                    "title": "Wealthsimple credit card payment",
+                    "status": "paid",
+                    "due_date": "2026-12-06",
+                    "bill_details": [{"amount": 110.0}],
+                }
+            ],
+        }
+    )
+
+    # Same amount ($110) on a different day (Dec 8) -> must NOT match Dec 6 paid bill
+    match_diff_day = find_matching_obligation(
+        user_id="u1",
+        gmail_thread_id=None,
+        payload={
+            "extraction_type": "bill",
+            "title": "Wealthsimple credit card payment",
+            "provider_name": "Wealthsimple",
+            "due_date": "2026-12-08",
+            "amount": 110.0,
+        },
+        supabase_client=fake_sb,
+    )
+    assert match_diff_day is None
+
+    # Same amount ($110) on the SAME day (Dec 6) -> duplicate
+    match_same_day = find_matching_obligation(
+        user_id="u1",
+        gmail_thread_id=None,
+        payload={
+            "extraction_type": "bill",
+            "title": "Wealthsimple credit card payment",
+            "provider_name": "Wealthsimple",
+            "due_date": "2026-12-06",
+            "amount": 110.0,
+        },
+        supabase_client=fake_sb,
+    )
+    assert match_same_day is not None
