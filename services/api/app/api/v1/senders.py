@@ -1,13 +1,13 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.core.audit import write_audit_log
 from app.core.security import AuthenticatedUser, get_current_user
 from app.core.supabase import get_supabase_admin
 from app.services.gmail.heuristics import suggest_sender_category
-from app.services.gmail.sync import discover_senders_for_connection
+from app.services.gmail.sync import discover_senders_for_connection, sync_connection_messages
 
 router = APIRouter(prefix="/senders", tags=["senders"])
 
@@ -152,12 +152,13 @@ async def add_sender_manually(
 async def update_sender_permission(
     sender_id: str,
     payload: SenderPermissionUpdate,
+    background_tasks: BackgroundTasks,
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> dict[str, Any]:
     client = get_supabase_admin()
     sender_resp = (
         client.table("senders")
-        .select("id, email_address")
+        .select("id, email_address, connection_id")
         .eq("id", sender_id)
         .eq("user_id", current_user.user_id)
         .limit(1)
@@ -192,4 +193,24 @@ async def update_sender_permission(
             "assigned_category": payload.assigned_category,
         },
     )
+
+    # Trigger fast per-sender 90-day background backfill when newly approved
+    if payload.status == "approved" and sender_row.get("connection_id"):
+        conn_resp = (
+            client.table("email_connections")
+            .select("*")
+            .eq("id", sender_row["connection_id"])
+            .neq("sync_status", "disconnected")
+            .limit(1)
+            .execute()
+        )
+        if conn_resp and conn_resp.data:
+            background_tasks.add_task(
+                sync_connection_messages,
+                user_id=current_user.user_id,
+                connection=conn_resp.data[0],
+                supabase_client=client,
+                sender_email=sender_row["email_address"],
+            )
+
     return perm_resp.data[0]

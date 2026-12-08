@@ -55,9 +55,10 @@ export interface CalendarItem {
   id: string;
   title: string;
   type: ObligationType;
-  status: ObligationStatus;
+  status: ObligationStatus | 'projected';
   date: string | null;
-  kind: 'event' | 'deadline';
+  kind: 'event' | 'deadline' | 'projected';
+  is_projected?: boolean;
   start_at: string | null;
   is_overdue: boolean;
   amount: number | null;

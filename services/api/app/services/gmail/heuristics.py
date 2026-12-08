@@ -89,3 +89,34 @@ def suggest_sender_category(
         if any(kw in haystack for kw in keywords):
             return category, confidence
     return None, None
+
+
+_NOISE_SUBJECT_PATTERNS = (
+    "you earned a dividend",
+    "your order has been filled",
+    "this week's savings",
+    "weekly savings",
+    "weekly flyer",
+    "deals of the week",
+    "flash sale",
+    "% off",
+    "exclusive offer",
+    "limited time offer",
+    "new sign-in",
+    "security alert",
+)
+
+
+def is_obvious_non_obligation(subject: str | None, snippet: str | None = None) -> bool:
+    """
+    Conservative pre-AI filter for high-volume non-obligations (e.g. stock dividends,
+    trade fills, retail promo flyers) so they never waste Gemini calls or crowd out bills.
+    """
+    subj = (subject or "").lower().strip()
+    if not subj:
+        return False
+    # Never filter out anything explicitly mentioning a bill, invoice, payment, appointment, or renewal
+    keep_keywords = ("bill", "invoice", "payment", "statement", "due", "appointment", "renewal", "school", "daycare", "booking", "reservation")
+    if any(k in subj for k in keep_keywords):
+        return False
+    return any(p in subj for p in _NOISE_SUBJECT_PATTERNS)

@@ -7,7 +7,11 @@ from typing import Any
 from app.core.audit import write_audit_log
 from app.core.progress import set_progress
 from app.services.gmail import client as gmail_client
-from app.services.gmail.heuristics import parse_sender_header, suggest_sender_category
+from app.services.gmail.heuristics import (
+    is_obvious_non_obligation,
+    parse_sender_header,
+    suggest_sender_category,
+)
 
 
 def _extract_headers(meta: dict[str, Any]) -> dict[str, str]:
@@ -195,14 +199,18 @@ async def sync_connection_messages(
     connection: dict[str, Any],
     supabase_client: Any,
     gmail_api: Any = gmail_client,
-    max_initial: int = 30,
+    max_initial: int = 120,
+    backfill_days: int = 90,
+    sender_email: str | None = None,
 ) -> dict[str, int]:
     """
     Stage 2 — Backend-Enforced Sender Approval Gate (PRD §7.2).
-    Checks sender_permissions BEFORE any body retrieval or AI queue entry.
+    - Initial / per-sender backfill scans 90 days (3 months past) of approved senders.
+    - Subsequent scans use incremental gmail_history_id (~1-2s).
+    - Pre-AI noise filter skips obvious non-obligations before queueing for Gemini.
     """
     if connection.get("sync_status") == "disconnected":
-        return {"queued": 0, "skipped_unapproved": 0, "already_seen": 0}
+        return {"queued": 0, "skipped_unapproved": 0, "ignored_noise": 0, "already_seen": 0}
 
     access_token = await gmail_api.get_valid_access_token(connection, supabase_client)
     history_id = connection.get("gmail_history_id")
@@ -227,24 +235,33 @@ async def sync_connection_messages(
                 approved_addresses.append(addr)
 
     msg_ids: list[str] = []
-    if history_id and last_synced_at:
-        try:
-            msg_ids, new_history_id = await gmail_api.list_history_message_ids(access_token, history_id)
-        except Exception:
-            msg_ids = []
+    if sender_email:
+        # Fast targeted 90-day backfill for a single newly approved sender
+        target_addr = sender_email.strip().lower()
+        msg_ids = await gmail_api.list_message_ids(
+            access_token,
+            max_results=30,
+            query=f"from:{target_addr} newer_than:{backfill_days}d",
+        )
+    else:
+        if history_id and last_synced_at:
+            try:
+                msg_ids, new_history_id = await gmail_api.list_history_message_ids(access_token, history_id)
+            except Exception:
+                msg_ids = []
 
-    # Backfill recent emails from approved senders on initial sync or when history has no new arrivals
-    if not msg_ids:
-        if approved_addresses:
-            from_clause = " OR ".join(f"from:{addr}" for addr in approved_addresses[:15])
-            query = f"({from_clause}) newer_than:30d"
-        else:
-            query = "newer_than:14d"
-        msg_ids = await gmail_api.list_message_ids(access_token, max_results=max_initial, query=query)
-        profile = await gmail_api.fetch_gmail_profile(access_token)
-        new_history_id = profile.get("historyId")
+        # Backfill 90 days of approved senders on initial sync or when history has no new arrivals
+        if not msg_ids:
+            if approved_addresses:
+                from_clause = " OR ".join(f"from:{addr}" for addr in approved_addresses[:25])
+                query = f"({from_clause}) newer_than:{backfill_days}d"
+            else:
+                query = "newer_than:14d"
+            msg_ids = await gmail_api.list_message_ids(access_token, max_results=max_initial, query=query)
+            profile = await gmail_api.fetch_gmail_profile(access_token)
+            new_history_id = profile.get("historyId")
 
-    counts = {"queued": 0, "skipped_unapproved": 0, "already_seen": 0}
+    counts = {"queued": 0, "skipped_unapproved": 0, "ignored_noise": 0, "already_seen": 0}
 
     for msg_id in msg_ids:
         existing_msg = (
@@ -313,6 +330,20 @@ async def sync_connection_messages(
                 }
             ).execute()
             counts["skipped_unapproved"] += 1
+            continue
+
+        # Pre-AI noise filter: skip obvious non-obligations before queueing for Gemini
+        if is_obvious_non_obligation(headers.get("subject"), meta.get("snippet")):
+            supabase_client.table("email_processing_records").insert(
+                {
+                    "user_id": user_id,
+                    "email_message_id": email_msg_row["id"],
+                    "sender_permission_snapshot": "approved",
+                    "status": "ignored",
+                    "action_type": "none",
+                }
+            ).execute()
+            counts["ignored_noise"] += 1
             continue
 
         supabase_client.table("email_processing_records").insert(

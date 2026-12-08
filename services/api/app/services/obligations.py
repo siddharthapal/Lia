@@ -1,3 +1,4 @@
+import calendar as cal_mod
 from datetime import date, datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -150,3 +151,92 @@ def build_summary(obligations: list[dict[str, Any]], today: date) -> dict[str, A
         "due_this_week": due_this_week,
         "due_this_month_cad": round(due_this_month_cad, 2),
     }
+
+
+RECURRING_BILL_CATEGORIES = {
+    "Bills and utilities",
+    "Insurance and renewals",
+    "Subscriptions and memberships",
+    "Banking and financial notifications",
+}
+
+
+def _add_months(d: date, months: int) -> date:
+    m = d.month - 1 + months
+    y = d.year + m // 12
+    m = m % 12 + 1
+    last_day = cal_mod.monthrange(y, m)[1]
+    return date(y, m, min(d.day, last_day))
+
+
+def project_recurring_calendar_items(
+    obligations: list[dict[str, Any]],
+    start: date,
+    end: date,
+    today: date,
+) -> list[dict[str, Any]]:
+    """
+    Compute virtual future recurring markers (up to 3 months ahead) without duplicating
+    underlying obligation records in the database (PRD §8.4).
+    """
+    if end <= today:
+        return []
+
+    # Pick latest obligation per (type, provider/title) so multiple historical payments don't double-project
+    latest_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    existing_dates_by_key: dict[tuple[str, str], list[date]] = {}
+
+    for ob in obligations:
+        if ob.get("status") in ("dismissed", "cancelled"):
+            continue
+        due_str = ob.get("due_date") or (ob.get("renewal") or {}).get("renewal_date")
+        if not due_str:
+            continue
+        try:
+            due_d = date.fromisoformat(str(due_str)[:10])
+        except ValueError:
+            continue
+
+        ob_type = ob.get("type")
+        if ob_type not in ("bill", "renewal"):
+            continue
+        if ob_type == "bill" and ob.get("category") not in RECURRING_BILL_CATEGORIES:
+            continue
+
+        key = (ob_type, (ob.get("provider_name") or ob.get("title") or "").lower().strip())
+        existing_dates_by_key.setdefault(key, []).append(due_d)
+        prev = latest_by_key.get(key)
+        if not prev or due_d > date.fromisoformat(str(prev["_anchor_date"])):
+            latest_by_key[key] = {**ob, "_anchor_date": due_d.isoformat()}
+
+    projected: list[dict[str, Any]] = []
+    for key, ob in latest_by_key.items():
+        anchor = date.fromisoformat(ob["_anchor_date"])
+        rule = ((ob.get("renewal") or {}).get("recurrence_rule") or "monthly").lower()
+        step_months = 12 if "annual" in rule else (3 if "quarter" in rule else 1)
+
+        cursor = _add_months(anchor, step_months)
+        safety = 0
+        while cursor <= end and safety < 12:
+            safety += 1
+            if cursor >= max(start, today):
+                already_real = any(abs((cursor - ed).days) <= 5 for ed in existing_dates_by_key.get(key, []))
+                if not already_real:
+                    projected.append(
+                        {
+                            "id": ob["id"],
+                            "title": f"Est. {ob['title']}",
+                            "type": ob["type"],
+                            "status": "projected",
+                            "date": cursor.isoformat(),
+                            "kind": "projected",
+                            "is_projected": True,
+                            "start_at": None,
+                            "is_overdue": False,
+                            "amount": ob.get("amount"),
+                            "currency": ob.get("currency") or "CAD",
+                        }
+                    )
+            cursor = _add_months(cursor, step_months)
+
+    return projected

@@ -85,8 +85,8 @@ export default function CalendarScreen() {
 
           <View style={styles.legendRow}>
             <GlassPill label="Event" dotColor="#0284C7" />
-            <GlassPill label="Deadline" dotColor="#D97706" />
-            <GlassPill label="Overdue" dotColor="#DC2626" />
+            <GlassPill label="Bill/Due" dotColor="#D97706" />
+            <GlassPill label="Est. Future" dotColor="#7C3AED" />
           </View>
 
           <View style={styles.weekRow}>
@@ -107,6 +107,7 @@ export default function CalendarScreen() {
               const hasOverdue = dayItems.some((i) => i.is_overdue);
               const hasEvent = dayItems.some((i) => i.kind === 'event');
               const hasDeadline = dayItems.some((i) => i.kind === 'deadline');
+              const hasProjected = dayItems.some((i) => i.kind === 'projected');
               return (
                 <Pressable key={iso} style={styles.dayCell} onPress={() => setSelectedIso(iso)}>
                   <View
@@ -122,6 +123,7 @@ export default function CalendarScreen() {
                     {hasDeadline ? (
                       <View style={[styles.dot, { backgroundColor: hasOverdue ? '#DC2626' : '#D97706' }]} />
                     ) : null}
+                    {hasProjected ? <View style={[styles.dot, { backgroundColor: '#7C3AED' }]} /> : null}
                   </View>
                 </Pressable>
               );
@@ -134,9 +136,9 @@ export default function CalendarScreen() {
           {selectedItems.length === 0 ? (
             <Text style={styles.emptyText}>No events or deadlines on this date.</Text>
           ) : (
-            selectedItems.map((it) => (
+            selectedItems.map((it, idx) => (
               <Pressable
-                key={it.id}
+                key={`${it.id}-${it.date}-${idx}`}
                 style={styles.agendaRow}
                 onPress={() => router.push(`/obligation/${it.id}`)}>
                 <View
@@ -145,16 +147,18 @@ export default function CalendarScreen() {
                     {
                       backgroundColor: it.is_overdue
                         ? '#DC2626'
-                        : it.kind === 'event'
-                          ? '#0284C7'
-                          : '#D97706',
+                        : it.kind === 'projected'
+                          ? '#7C3AED'
+                          : it.kind === 'event'
+                            ? '#0284C7'
+                            : '#D97706',
                     },
                   ]}
                 />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.agendaTitle}>{it.title}</Text>
                   <Text style={styles.agendaMeta}>
-                    {it.type.toUpperCase()} • {it.status}
+                    {it.is_projected ? 'PROJECTED RECURRING' : `${it.type.toUpperCase()} • ${it.status}`}
                     {it.amount !== null ? ` • ${formatMoney(it.amount, it.currency ?? 'CAD')}` : ''}
                   </Text>
                 </View>

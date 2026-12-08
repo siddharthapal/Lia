@@ -83,3 +83,42 @@ def test_summary_only_counts_active_cad_bills_this_month():
     assert summary["due_this_month_cad"] == 150.0  # paid bill excluded
     assert summary["overdue_count"] == 1
     assert summary["active_count"] == 2
+
+
+def test_pre_ai_noise_filter():
+    from app.services.gmail.heuristics import is_obvious_non_obligation
+
+    assert is_obvious_non_obligation("You earned a dividend") is True
+    assert is_obvious_non_obligation("Your order has been filled") is True
+    assert is_obvious_non_obligation("Check out This Week's Savings on Costco.ca!") is True
+    assert is_obvious_non_obligation("Siddhartha, your bill is ready") is False
+    assert is_obvious_non_obligation("You made a credit card payment") is False
+
+
+def test_project_recurring_calendar_items_next_3_months():
+    from app.services.obligations import project_recurring_calendar_items
+
+    obs = [
+        normalize_obligation(
+            {
+                "id": "ob-rogers",
+                "type": "bill",
+                "category": "Bills and utilities",
+                "title": "Rogers Wireless Bill",
+                "status": "paid",
+                "due_date": "2026-11-23",
+                "bill_details": [{"provider_name": "Rogers", "amount": 85.0, "currency": "CAD"}],
+                "event_details": [],
+                "task_details": [],
+                "renewal_details": [],
+            },
+            TODAY,
+        )
+    ]
+    projected = project_recurring_calendar_items(obs, date(2026, 12, 1), date(2027, 3, 31), TODAY)
+    dates = [p["date"] for p in projected]
+    assert "2026-12-23" in dates
+    assert "2027-01-23" in dates
+    assert "2027-02-23" in dates
+    assert "2027-03-23" in dates
+    assert all(p["is_projected"] is True for p in projected)

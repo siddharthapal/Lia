@@ -27,7 +27,7 @@ class ExtractionCorrection(BaseModel):
 @router.post("/intelligence/process")
 async def process_approved_queue(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
-    limit: int = Query(default=15, ge=1, le=50),
+    limit: int = Query(default=40, ge=1, le=100),
 ) -> dict[str, Any]:
     client = get_supabase_admin()
     summary = await process_queued_approved_emails(

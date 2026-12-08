@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -11,6 +12,7 @@ from app.services.obligations import (
     build_summary,
     is_valid_transition,
     normalize_obligation,
+    project_recurring_calendar_items,
     today_in_timezone,
 )
 
@@ -129,38 +131,46 @@ async def get_calendar_items(
     start: str = Query(..., min_length=10, max_length=10),
     end: str = Query(..., min_length=10, max_length=10),
 ) -> dict[str, Any]:
-    """Return scheduled events and obligation deadline markers (no duplicated records)."""
+    """Return scheduled events, obligation deadline markers, and projected future recurring items."""
     client = get_supabase_admin()
     today = _user_today(client, current_user.user_id)
-    rows = (
+    start_d = date.fromisoformat(start)
+    end_d = date.fromisoformat(end)
+
+    all_rows = (
         client.table("obligations")
         .select(SELECT_WITH_DETAILS)
         .eq("owner_user_id", current_user.user_id)
         .neq("status", "dismissed")
-        .gte("due_date", start)
-        .lte("due_date", end)
         .execute()
         .data
         or []
     )
+    all_normalized = [normalize_obligation(r, today) for r in all_rows]
+
     items = []
-    for r in rows:
-        ob = normalize_obligation(r, today)
-        items.append(
-            {
-                "id": ob["id"],
-                "title": ob["title"],
-                "type": ob["type"],
-                "status": ob["status"],
-                "date": ob["due_date"],
-                "kind": "event" if ob["type"] == "event" else "deadline",
-                "start_at": ob.get("start_at"),
-                "is_overdue": ob["is_overdue"],
-                "amount": ob.get("amount"),
-                "currency": ob.get("currency"),
-            }
-        )
-    items.sort(key=lambda i: (i["date"] or "", i["start_at"] or ""))
+    for ob in all_normalized:
+        due = ob.get("due_date")
+        if due and start <= due <= end:
+            items.append(
+                {
+                    "id": ob["id"],
+                    "title": ob["title"],
+                    "type": ob["type"],
+                    "status": ob["status"],
+                    "date": due,
+                    "kind": "event" if ob["type"] == "event" else "deadline",
+                    "is_projected": False,
+                    "start_at": ob.get("start_at"),
+                    "is_overdue": ob["is_overdue"],
+                    "amount": ob.get("amount"),
+                    "currency": ob.get("currency"),
+                }
+            )
+
+    projected = project_recurring_calendar_items(all_normalized, start_d, end_d, today)
+    items.extend(projected)
+    items.sort(key=lambda i: (i["date"] or "", 1 if i.get("is_projected") else 0, i["start_at"] or ""))
     return {"items": items, "total": len(items)}
 
 
