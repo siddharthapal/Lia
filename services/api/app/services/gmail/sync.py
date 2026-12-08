@@ -1,0 +1,257 @@
+import asyncio
+from collections import defaultdict
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Any
+
+from app.core.audit import write_audit_log
+from app.services.gmail import client as gmail_client
+from app.services.gmail.heuristics import parse_sender_header, suggest_sender_category
+
+
+def _extract_headers(meta: dict[str, Any]) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for item in meta.get("payload", {}).get("headers", []):
+        name = item.get("name", "").lower()
+        if name:
+            headers[name] = item.get("value", "")
+    return headers
+
+
+def _parse_email_date(date_header: str | None, internal_date_ms: str | None) -> str:
+    if date_header:
+        try:
+            dt = parsedate_to_datetime(date_header)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone.utc).isoformat()
+        except Exception:
+            pass
+    if internal_date_ms:
+        try:
+            ts = int(internal_date_ms) / 1000.0
+            return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+        except Exception:
+            pass
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def discover_senders_for_connection(
+    *,
+    user_id: str,
+    connection: dict[str, Any],
+    supabase_client: Any,
+    max_messages: int = 50,
+    gmail_api: Any = gmail_client,
+) -> list[dict[str, Any]]:
+    """
+    Stage 1 — Metadata-Only Sender Discovery (PRD §7.2).
+    Never retrieves email bodies and never sends email content to AI.
+    """
+    access_token = await gmail_api.get_valid_access_token(connection, supabase_client)
+    msg_ids = await gmail_api.list_message_ids(access_token, max_results=max_messages)
+
+    sem = asyncio.Semaphore(15)
+
+    async def _fetch_meta(mid: str) -> dict[str, Any] | None:
+        async with sem:
+            try:
+                return await gmail_api.fetch_message_metadata(access_token, mid)
+            except Exception:
+                return None
+
+    metas = await asyncio.gather(*(_fetch_meta(mid) for mid in msg_ids))
+
+    grouped: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"count": 0, "display_name": "", "domain": "", "latest_at": None}
+    )
+
+    for meta in metas:
+        if not meta:
+            continue
+        headers = _extract_headers(meta)
+        email_addr, display_name, domain = parse_sender_header(headers.get("from", ""))
+        if not email_addr:
+            continue
+
+        received_iso = _parse_email_date(headers.get("date"), meta.get("internalDate"))
+        bucket = grouped[email_addr]
+        bucket["count"] += 1
+        bucket["domain"] = domain
+        if display_name and not bucket["display_name"]:
+            bucket["display_name"] = display_name
+        if bucket["latest_at"] is None or received_iso > bucket["latest_at"]:
+            bucket["latest_at"] = received_iso
+
+    discovered: list[dict[str, Any]] = []
+    for email_addr, info in grouped.items():
+        suggested_cat, confidence = suggest_sender_category(email_addr, info["display_name"])
+        sender_resp = (
+            supabase_client.table("senders")
+            .upsert(
+                {
+                    "user_id": user_id,
+                    "connection_id": connection["id"],
+                    "email_address": email_addr,
+                    "domain": info["domain"],
+                    "display_name": info["display_name"] or None,
+                    "message_count": info["count"],
+                    "latest_message_at": info["latest_at"],
+                    "suggested_category": suggested_cat,
+                    "suggestion_confidence": confidence,
+                },
+                on_conflict="connection_id,email_address",
+            )
+            .execute()
+        )
+        sender_row = sender_resp.data[0]
+        discovered.append(sender_row)
+
+        # Ensure a pending sender_permission exists if user hasn't decided yet
+        existing_perm = (
+            supabase_client.table("sender_permissions")
+            .select("id")
+            .eq("user_id", user_id)
+            .eq("sender_id", sender_row["id"])
+            .limit(1)
+            .execute()
+        )
+        if not existing_perm or not existing_perm.data:
+            supabase_client.table("sender_permissions").insert(
+                {
+                    "user_id": user_id,
+                    "sender_id": sender_row["id"],
+                    "status": "pending",
+                    "assigned_category": suggested_cat,
+                    "is_manual": False,
+                    "updated_by": user_id,
+                }
+            ).execute()
+
+    write_audit_log(
+        actor_user_id=user_id,
+        action="senders.discovered",
+        resource_type="email_connection",
+        resource_id=connection["id"],
+        metadata={"discovered_senders": len(discovered), "scanned_messages": len(msg_ids)},
+    )
+    return discovered
+
+
+async def sync_connection_messages(
+    *,
+    user_id: str,
+    connection: dict[str, Any],
+    supabase_client: Any,
+    gmail_api: Any = gmail_client,
+    max_initial: int = 30,
+) -> dict[str, int]:
+    """
+    Stage 2 — Backend-Enforced Sender Approval Gate (PRD §7.2).
+    Checks sender_permissions BEFORE any body retrieval or AI queue entry.
+    """
+    if connection.get("sync_status") == "disconnected":
+        return {"queued": 0, "skipped_unapproved": 0, "already_seen": 0}
+
+    access_token = await gmail_api.get_valid_access_token(connection, supabase_client)
+    history_id = connection.get("gmail_history_id")
+    new_history_id: str | None = None
+
+    if history_id:
+        msg_ids, new_history_id = await gmail_api.list_history_message_ids(access_token, history_id)
+    else:
+        msg_ids = await gmail_api.list_message_ids(access_token, max_results=max_initial, query="newer_than:14d")
+        profile = await gmail_api.fetch_gmail_profile(access_token)
+        new_history_id = profile.get("historyId")
+
+    # Load user's sender permission map keyed by lowercase email_address
+    perms_resp = (
+        supabase_client.table("sender_permissions")
+        .select("status, senders!inner(id, email_address)")
+        .eq("user_id", user_id)
+        .execute()
+    )
+    permission_by_email: dict[str, tuple[str, str]] = {}
+    for row in perms_resp.data or []:
+        sender_info = row.get("senders") or {}
+        addr = (sender_info.get("email_address") or "").lower()
+        if addr:
+            permission_by_email[addr] = (row["status"], sender_info["id"])
+
+    counts = {"queued": 0, "skipped_unapproved": 0, "already_seen": 0}
+
+    for msg_id in msg_ids:
+        existing_msg = (
+            supabase_client.table("email_messages")
+            .select("id")
+            .eq("connection_id", connection["id"])
+            .eq("gmail_message_id", msg_id)
+            .limit(1)
+            .execute()
+        )
+        if existing_msg and existing_msg.data:
+            counts["already_seen"] += 1
+            continue
+
+        meta = await gmail_api.fetch_message_metadata(access_token, msg_id)
+        headers = _extract_headers(meta)
+        from_email, from_name, _ = parse_sender_header(headers.get("from", ""))
+        received_iso = _parse_email_date(headers.get("date"), meta.get("internalDate"))
+
+        perm_status, sender_id = permission_by_email.get(from_email, ("unregistered", None))
+
+        # Store minimal metadata row (no body!)
+        msg_resp = (
+            supabase_client.table("email_messages")
+            .insert(
+                {
+                    "user_id": user_id,
+                    "connection_id": connection["id"],
+                    "sender_id": sender_id,
+                    "gmail_message_id": msg_id,
+                    "gmail_thread_id": meta.get("threadId", msg_id),
+                    "from_address": from_email or headers.get("from", "unknown"),
+                    "from_name": from_name or None,
+                    "subject": headers.get("subject"),
+                    "snippet": meta.get("snippet"),
+                    "received_at": received_iso,
+                    "gmail_permalink": f"https://mail.google.com/mail/u/0/#inbox/{msg_id}",
+                }
+            )
+            .execute()
+        )
+        email_msg_row = msg_resp.data[0]
+
+        # HARD BACKEND GATE: unapproved senders are NEVER eligible for body fetch or AI processing
+        if perm_status != "approved":
+            supabase_client.table("email_processing_records").insert(
+                {
+                    "user_id": user_id,
+                    "email_message_id": email_msg_row["id"],
+                    "sender_permission_snapshot": perm_status,
+                    "status": "skipped_unapproved",
+                }
+            ).execute()
+            counts["skipped_unapproved"] += 1
+            continue
+
+        supabase_client.table("email_processing_records").insert(
+            {
+                "user_id": user_id,
+                "email_message_id": email_msg_row["id"],
+                "sender_permission_snapshot": "approved",
+                "status": "queued",
+            }
+        ).execute()
+        counts["queued"] += 1
+
+    update_payload: dict[str, Any] = {
+        "last_synced_at": datetime.now(timezone.utc).isoformat(),
+        "sync_status": "connected",
+        "last_error": None,
+    }
+    if new_history_id:
+        update_payload["gmail_history_id"] = str(new_history_id)
+
+    supabase_client.table("email_connections").update(update_payload).eq("id", connection["id"]).execute()
+    return counts

@@ -25,12 +25,12 @@ async def get_my_profile(
         client.table("users")
         .select("id, email, full_name, timezone, default_currency, plan, notification_prefs, created_at")
         .eq("id", current_user.user_id)
-        .maybe_single()
+        .limit(1)
         .execute()
     )
-    if not resp.data:
+    if not resp or not resp.data:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User profile not found")
-    return resp.data
+    return resp.data[0]
 
 
 @router.patch("")

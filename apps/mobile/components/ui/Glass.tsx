@@ -1,0 +1,170 @@
+import type { PropsWithChildren } from 'react';
+import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
+
+export function GlassBackground({ children }: PropsWithChildren) {
+  return (
+    <View style={styles.bgRoot}>
+      <LinearGradient
+        colors={['#F0F7FF', '#EEF2FF', '#ECFDF5']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      {/* Soft pastel ambient orbs for light frosted-glass refraction */}
+      <LinearGradient
+        colors={['rgba(56, 189, 248, 0.28)', 'rgba(56, 189, 248, 0)']}
+        style={[styles.orb, styles.orbTopLeft]}
+      />
+      <LinearGradient
+        colors={['rgba(167, 139, 250, 0.24)', 'rgba(167, 139, 250, 0)']}
+        style={[styles.orb, styles.orbMidRight]}
+      />
+      <LinearGradient
+        colors={['rgba(52, 211, 153, 0.22)', 'rgba(52, 211, 153, 0)']}
+        style={[styles.orb, styles.orbBottomLeft]}
+      />
+      {children}
+    </View>
+  );
+}
+
+interface GlassCardProps extends PropsWithChildren {
+  style?: ViewStyle;
+  intensity?: number;
+  accentColor?: string;
+}
+
+export function GlassCard({
+  children,
+  style,
+  intensity = 55,
+  accentColor,
+}: GlassCardProps) {
+  return (
+    <View style={[styles.cardOuter, style]}>
+      <BlurView intensity={intensity} tint="light" style={styles.cardBlur}>
+        <LinearGradient
+          colors={['rgba(255, 255, 255, 0.72)', 'rgba(255, 255, 255, 0.45)']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.cardOverlay}
+        >
+          {accentColor ? (
+            <View style={[styles.accentBar, { backgroundColor: accentColor }]} />
+          ) : null}
+          {children}
+        </LinearGradient>
+      </BlurView>
+    </View>
+  );
+}
+
+interface GlassPillProps {
+  label: string;
+  active?: boolean;
+  dotColor?: string;
+  onPress?: () => void;
+}
+
+export function GlassPill({ label, active = false, dotColor, onPress }: GlassPillProps) {
+  const content = (
+    <View style={[styles.pill, active && styles.pillActive]}>
+      {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
+      <Text style={[styles.pillText, active && styles.pillTextActive]}>{label}</Text>
+    </View>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable onPress={onPress} style={({ pressed }) => pressed && { opacity: 0.75 }}>
+        {content}
+      </Pressable>
+    );
+  }
+  return content;
+}
+
+const styles = StyleSheet.create({
+  bgRoot: {
+    flex: 1,
+    backgroundColor: '#F0F7FF',
+  },
+  orb: {
+    position: 'absolute',
+    borderRadius: 999,
+  },
+  orbTopLeft: {
+    width: 320,
+    height: 320,
+    top: -70,
+    left: -90,
+  },
+  orbMidRight: {
+    width: 290,
+    height: 290,
+    top: 210,
+    right: -95,
+  },
+  orbBottomLeft: {
+    width: 280,
+    height: 280,
+    bottom: 50,
+    left: -70,
+  },
+  cardOuter: {
+    borderRadius: 22,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.85)',
+    shadowColor: '#64748B',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.12,
+    shadowRadius: 18,
+    elevation: 4,
+  },
+  cardBlur: {
+    overflow: 'hidden',
+  },
+  cardOverlay: {
+    padding: 16,
+  },
+  accentBar: {
+    position: 'absolute',
+    left: 0,
+    top: 16,
+    bottom: 16,
+    width: 3.5,
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 4,
+  },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.62)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.90)',
+  },
+  pillActive: {
+    backgroundColor: 'rgba(14, 165, 233, 0.16)',
+    borderColor: 'rgba(2, 132, 199, 0.45)',
+  },
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 99,
+  },
+  pillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  pillTextActive: {
+    color: '#0369A1',
+  },
+});

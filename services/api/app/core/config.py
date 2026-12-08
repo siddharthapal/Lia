@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     token_encryption_key: str = ""
     gemini_api_key: str = ""
 
+    # Google OAuth & Gmail (Sprint 2)
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://localhost:8000/v1/gmail/oauth/callback"
+    google_pubsub_topic: str = ""
+    mobile_oauth_redirect_uri: str = "lia://gmail-connected"
+
     cors_origins: list[str] = ["*"]
 
 
