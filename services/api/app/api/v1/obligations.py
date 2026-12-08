@@ -51,18 +51,78 @@ def _user_today(client: Any, user_id: str):
     return today_in_timezone(tz)
 
 
+def _load_accessible_obligations(
+    client: Any,
+    user_id: str,
+    *,
+    ob_type: str | None = None,
+    scope: str = "all",
+) -> list[dict[str, Any]]:
+    """
+    Enforce PRD §7 household privacy on the backend:
+    - 'mine': obligations owned by user_id
+    - 'shared': obligations explicitly shared in user_id's household via sharing_permissions
+    - 'all': union of mine + shared (never another member's private records)
+    """
+    by_id: dict[str, dict[str, Any]] = {}
+
+    if scope in ("all", "mine"):
+        q = (
+            client.table("obligations")
+            .select(SELECT_WITH_DETAILS)
+            .eq("owner_user_id", user_id)
+            .neq("status", "dismissed")
+        )
+        if ob_type:
+            q = q.eq("type", ob_type)
+        for row in q.execute().data or []:
+            by_id[row["id"]] = row
+
+    if scope in ("all", "shared"):
+        mem = (
+            client.table("household_members")
+            .select("household_id")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        if mem and mem.data:
+            hid = mem.data[0]["household_id"]
+            perms = (
+                client.table("sharing_permissions")
+                .select("obligation_id, shared_with_user_id")
+                .eq("household_id", hid)
+                .execute()
+                .data
+                or []
+            )
+            shared_ids = [
+                p["obligation_id"]
+                for p in perms
+                if p.get("shared_with_user_id") is None or p.get("shared_with_user_id") == user_id
+            ]
+            if shared_ids:
+                sq = (
+                    client.table("obligations")
+                    .select(SELECT_WITH_DETAILS)
+                    .in_("id", shared_ids)
+                    .eq("visibility", "shared")
+                    .neq("status", "dismissed")
+                )
+                if ob_type:
+                    sq = sq.eq("type", ob_type)
+                for row in sq.execute().data or []:
+                    by_id[row["id"]] = row
+
+    return list(by_id.values())
+
+
 def _load_obligation(client: Any, user_id: str, obligation_id: str) -> dict[str, Any]:
-    resp = (
-        client.table("obligations")
-        .select(SELECT_WITH_DETAILS)
-        .eq("id", obligation_id)
-        .eq("owner_user_id", user_id)
-        .limit(1)
-        .execute()
-    )
-    if not resp or not resp.data:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Obligation not found")
-    return resp.data[0]
+    accessible = _load_accessible_obligations(client, user_id, scope="all")
+    for row in accessible:
+        if row["id"] == obligation_id:
+            return row
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Obligation not found")
 
 
 @router.get("")
@@ -73,20 +133,12 @@ async def list_obligations(
         default=None,
         pattern="^(upcoming|overdue|completed|all)$",
     ),
+    scope: str = Query(default="all", pattern="^(all|mine|shared)$"),
 ) -> dict[str, Any]:
     client = get_supabase_admin()
     today = _user_today(client, current_user.user_id)
 
-    query = (
-        client.table("obligations")
-        .select(SELECT_WITH_DETAILS)
-        .eq("owner_user_id", current_user.user_id)
-        .neq("status", "dismissed")
-    )
-    if type:
-        query = query.eq("type", type)
-
-    rows = query.execute().data or []
+    rows = _load_accessible_obligations(client, current_user.user_id, ob_type=type, scope=scope)
     normalized = [normalize_obligation(r, today) for r in rows]
 
     if view == "upcoming":
@@ -137,15 +189,7 @@ async def get_calendar_items(
     start_d = date.fromisoformat(start)
     end_d = date.fromisoformat(end)
 
-    all_rows = (
-        client.table("obligations")
-        .select(SELECT_WITH_DETAILS)
-        .eq("owner_user_id", current_user.user_id)
-        .neq("status", "dismissed")
-        .execute()
-        .data
-        or []
-    )
+    all_rows = _load_accessible_obligations(client, current_user.user_id, scope="all")
     all_normalized = [normalize_obligation(r, today) for r in all_rows]
 
     items = []
@@ -341,3 +385,75 @@ async def create_manual_obligation(
     )
     today = _user_today(client, current_user.user_id)
     return normalize_obligation(_load_obligation(client, current_user.user_id, ob_id), today)
+
+
+@router.post("/{obligation_id}/share")
+async def share_obligation(
+    obligation_id: str,
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """Explicitly share a private obligation with the user's household (PRD Page 7)."""
+    client = get_supabase_admin()
+    raw = _load_obligation(client, current_user.user_id, obligation_id)
+    if raw["owner_user_id"] != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can share this item")
+
+    mem = (
+        client.table("household_members")
+        .select("household_id")
+        .eq("user_id", current_user.user_id)
+        .limit(1)
+        .execute()
+    )
+    if not mem or not mem.data:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Create or join a household first")
+    hid = mem.data[0]["household_id"]
+
+    client.table("obligations").update({"visibility": "shared", "household_id": hid}).eq(
+        "id", obligation_id
+    ).execute()
+    client.table("sharing_permissions").upsert(
+        {
+            "obligation_id": obligation_id,
+            "household_id": hid,
+            "shared_by": current_user.user_id,
+            "shared_with_user_id": None,
+            "access_level": "edit",
+        },
+        on_conflict="obligation_id,household_id,shared_with_user_id",
+    ).execute()
+
+    write_audit_log(
+        actor_user_id=current_user.user_id,
+        household_id=hid,
+        action="obligation.shared",
+        resource_type="obligation",
+        resource_id=obligation_id,
+    )
+    today = _user_today(client, current_user.user_id)
+    return normalize_obligation(_load_obligation(client, current_user.user_id, obligation_id), today)
+
+
+@router.delete("/{obligation_id}/share")
+async def unshare_obligation(
+    obligation_id: str,
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """Revert a shared obligation back to private."""
+    client = get_supabase_admin()
+    raw = _load_obligation(client, current_user.user_id, obligation_id)
+    if raw["owner_user_id"] != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the owner can change visibility")
+
+    client.table("sharing_permissions").delete().eq("obligation_id", obligation_id).execute()
+    client.table("obligations").update({"visibility": "private"}).eq("id", obligation_id).execute()
+
+    write_audit_log(
+        actor_user_id=current_user.user_id,
+        household_id=raw.get("household_id"),
+        action="obligation.unshared",
+        resource_type="obligation",
+        resource_id=obligation_id,
+    )
+    today = _user_today(client, current_user.user_id)
+    return normalize_obligation(_load_obligation(client, current_user.user_id, obligation_id), today)

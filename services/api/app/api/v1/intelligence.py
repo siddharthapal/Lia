@@ -24,6 +24,31 @@ class ExtractionCorrection(BaseModel):
     description: str | None = Field(default=None, max_length=1000)
 
 
+@router.get("/intelligence/queue-status")
+async def get_queue_status(
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+) -> dict[str, Any]:
+    client = get_supabase_admin()
+    rows = (
+        client.table("email_processing_records")
+        .select("status")
+        .eq("user_id", current_user.user_id)
+        .in_("status", ["queued", "processing"])
+        .execute()
+        .data
+        or []
+    )
+    queued_count = sum(1 for r in rows if r["status"] == "queued")
+    processing_count = sum(1 for r in rows if r["status"] == "processing")
+    pending = queued_count + processing_count
+    return {
+        "queued_count": queued_count,
+        "processing_count": processing_count,
+        "pending_total": pending,
+        "is_running": pending > 0,
+    }
+
+
 @router.post("/intelligence/process")
 async def process_approved_queue(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],

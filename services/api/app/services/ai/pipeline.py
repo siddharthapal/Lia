@@ -430,7 +430,10 @@ async def process_queued_approved_emails(
                 linked_ob_id: str | None = None
                 review_status = "needs_review"
 
-                if conf_tier == "high" and sanitized["extraction_type"] != "info":
+                if action_type in ("info_only", "none"):
+                    # Promotional/informational notices (e.g. webinars, newsletters) must NOT create obligations
+                    review_status = "dismissed"
+                elif conf_tier == "high" and sanitized["extraction_type"] != "info":
                     linked_ob_id, outcome = materialize_obligation_from_payload(
                         user_id=user_id,
                         email_message_id=email_msg["id"],

@@ -5,6 +5,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ObligationRow } from '@/components/ObligationRow';
+import { SyncStatusBanner } from '@/components/SyncStatusBanner';
 import { GlassBackground, GlassCard, GlassPill, GlassSegment } from '@/components/ui/Glass';
 import { apiRequest, getApiHealth } from '@/lib/api';
 import {
@@ -44,9 +45,12 @@ export default function HomeScreen() {
     queryFn: () => apiRequest<{ items: ReviewItem[]; total: number }>('/review-queue'),
     retry: false,
   });
+  const apiScope =
+    selectedMemberId === 'me' ? 'mine' : selectedMemberId === 'shared' ? 'shared' : 'all';
+
   const obligationsQuery = useQuery({
-    queryKey: ['obligations', 'all'],
-    queryFn: () => fetchObligations(),
+    queryKey: ['obligations', apiScope],
+    queryFn: () => fetchObligations({ scope: apiScope }),
     retry: false,
   });
 
@@ -119,6 +123,8 @@ export default function HomeScreen() {
             setSelectedMemberId(val === 'Mine' ? 'me' : val === 'Shared' ? 'shared' : null)
           }
         />
+
+        <SyncStatusBanner />
 
         {/* 3-Metric Summary Strip */}
         <GlassCard>

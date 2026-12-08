@@ -24,6 +24,7 @@ export interface Obligation {
   amount: number | null;
   currency: string;
   provider_name: string | null;
+  visibility?: 'private' | 'shared';
   start_at?: string | null;
   created_via: 'ai' | 'manual';
   sources?: {
@@ -65,13 +66,24 @@ export interface CalendarItem {
   currency: string | null;
 }
 
-export const fetchObligations = (params?: { type?: ObligationType; view?: string }) => {
+export const fetchObligations = (params?: {
+  type?: ObligationType;
+  view?: string;
+  scope?: 'all' | 'mine' | 'shared';
+}) => {
   const qs = new URLSearchParams();
   if (params?.type) qs.set('type', params.type);
   if (params?.view) qs.set('view', params.view);
+  if (params?.scope) qs.set('scope', params.scope);
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return apiRequest<ObligationListResponse>(`/obligations${suffix}`);
 };
+
+export const shareObligation = (id: string) =>
+  apiRequest<Obligation>(`/obligations/${id}/share`, { method: 'POST' });
+
+export const unshareObligation = (id: string) =>
+  apiRequest<Obligation>(`/obligations/${id}/share`, { method: 'DELETE' });
 
 export const fetchCalendarItems = (start: string, end: string) =>
   apiRequest<{ items: CalendarItem[]; total: number }>(

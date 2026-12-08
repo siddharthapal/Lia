@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { SyncStatusBanner } from '@/components/SyncStatusBanner';
 import { GlassBackground, GlassCard, GlassPill } from '@/components/ui/Glass';
 import { fetchCalendarItems, formatMoney, type CalendarItem } from '@/lib/obligations';
 
@@ -69,6 +70,8 @@ export default function CalendarScreen() {
         showsVerticalScrollIndicator={false}>
         <Text style={styles.kicker}>CONSOLIDATED SCHEDULE</Text>
         <Text style={styles.heading}>Calendar</Text>
+
+        <SyncStatusBanner />
 
         <GlassCard>
           <View style={styles.monthHeader}>

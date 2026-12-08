@@ -157,7 +157,6 @@ RECURRING_BILL_CATEGORIES = {
     "Bills and utilities",
     "Insurance and renewals",
     "Subscriptions and memberships",
-    "Banking and financial notifications",
 }
 
 
@@ -169,6 +168,30 @@ def _add_months(d: date, months: int) -> date:
     return date(y, m, min(d.day, last_day))
 
 
+def _has_proven_monthly_cadence(dates: list[date]) -> bool:
+    """Require >=2 distinct billing cycles spaced 25-35 days apart to prove monthly recurrence."""
+    unique_sorted = sorted(set(dates))
+    if len(unique_sorted) < 2:
+        return False
+    for a, b in zip(unique_sorted, unique_sorted[1:]):
+        if 25 <= (b - a).days <= 35:
+            return True
+    return False
+
+
+def _stable_amount_or_none(amounts: list[float]) -> float | None:
+    """Only project an amount if historical bills are fixed/consistent (within ±10%)."""
+    valid = [a for a in amounts if a is not None and a > 0]
+    if not valid:
+        return None
+    if len(valid) == 1:
+        return valid[0]
+    lo, hi = min(valid), max(valid)
+    if lo > 0 and ((hi - lo) / lo) <= 0.10:
+        return round(valid[-1], 2)
+    return None  # Variable bill (e.g. Hydro usage) — project the date, NOT a fabricated amount
+
+
 def project_recurring_calendar_items(
     obligations: list[dict[str, Any]],
     start: date,
@@ -176,15 +199,17 @@ def project_recurring_calendar_items(
     today: date,
 ) -> list[dict[str, Any]]:
     """
-    Compute virtual future recurring markers (up to 3 months ahead) without duplicating
-    underlying obligation records in the database (PRD §8.4).
+    Hardened 3-month future projection (PRD §8.4 — zero duplicate DB rows):
+    1. Explicit `renewal` with a known `recurrence_rule` (monthly/quarterly/annual) -> project.
+    2. `bill` in Utilities / Insurance / Subscriptions -> project ONLY when >=2 historical
+       bills prove a monthly cadence (25-35 days apart).
+    3. Ad-hoc banking/credit-card payments & single one-off payments -> NEVER projected.
+    4. Variable amounts -> project the expected date only (`amount = None`), never guess a fixed $.
     """
     if end <= today:
         return []
 
-    # Pick latest obligation per (type, provider/title) so multiple historical payments don't double-project
-    latest_by_key: dict[tuple[str, str], dict[str, Any]] = {}
-    existing_dates_by_key: dict[tuple[str, str], list[date]] = {}
+    groups: dict[tuple[str, str], list[tuple[date, dict[str, Any]]]] = {}
 
     for ob in obligations:
         if ob.get("status") in ("dismissed", "cancelled"):
@@ -200,41 +225,54 @@ def project_recurring_calendar_items(
         ob_type = ob.get("type")
         if ob_type not in ("bill", "renewal"):
             continue
-        if ob_type == "bill" and ob.get("category") not in RECURRING_BILL_CATEGORIES:
-            continue
 
         key = (ob_type, (ob.get("provider_name") or ob.get("title") or "").lower().strip())
-        existing_dates_by_key.setdefault(key, []).append(due_d)
-        prev = latest_by_key.get(key)
-        if not prev or due_d > date.fromisoformat(str(prev["_anchor_date"])):
-            latest_by_key[key] = {**ob, "_anchor_date": due_d.isoformat()}
+        groups.setdefault(key, []).append((due_d, ob))
 
     projected: list[dict[str, Any]] = []
-    for key, ob in latest_by_key.items():
-        anchor = date.fromisoformat(ob["_anchor_date"])
-        rule = ((ob.get("renewal") or {}).get("recurrence_rule") or "monthly").lower()
-        step_months = 12 if "annual" in rule else (3 if "quarter" in rule else 1)
+    for (ob_type, _name), entries in groups.items():
+        entries.sort(key=lambda pair: pair[0])
+        dates = [d for d, _ in entries]
+        latest_date, latest_ob = entries[-1]
 
-        cursor = _add_months(anchor, step_months)
+        if ob_type == "renewal":
+            renewal_info = latest_ob.get("renewal") or {}
+            rule = (renewal_info.get("recurrence_rule") or "").lower()
+            if not rule or renewal_info.get("auto_renew") is False:
+                continue
+            step_months = 12 if "annual" in rule else (3 if "quarter" in rule else 1)
+            projected_amount = latest_ob.get("amount")
+        else:
+            # Bills: exclude ad-hoc banking/card payments & require >=2 monthly cycles
+            if latest_ob.get("category") not in RECURRING_BILL_CATEGORIES:
+                continue
+            if not _has_proven_monthly_cadence(dates):
+                continue
+            step_months = 1
+            projected_amount = _stable_amount_or_none(
+                [o.get("amount") for _, o in entries if o.get("amount") is not None]
+            )
+
+        cursor = _add_months(latest_date, step_months)
         safety = 0
         while cursor <= end and safety < 12:
             safety += 1
             if cursor >= max(start, today):
-                already_real = any(abs((cursor - ed).days) <= 5 for ed in existing_dates_by_key.get(key, []))
+                already_real = any(abs((cursor - ed).days) <= 5 for ed in dates)
                 if not already_real:
                     projected.append(
                         {
-                            "id": ob["id"],
-                            "title": f"Est. {ob['title']}",
-                            "type": ob["type"],
+                            "id": latest_ob["id"],
+                            "title": f"Est. {latest_ob['title']}",
+                            "type": ob_type,
                             "status": "projected",
                             "date": cursor.isoformat(),
                             "kind": "projected",
                             "is_projected": True,
                             "start_at": None,
                             "is_overdue": False,
-                            "amount": ob.get("amount"),
-                            "currency": ob.get("currency") or "CAD",
+                            "amount": projected_amount,
+                            "currency": latest_ob.get("currency") or "CAD",
                         }
                     )
             cursor = _add_months(cursor, step_months)

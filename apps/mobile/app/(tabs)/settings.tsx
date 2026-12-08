@@ -22,6 +22,15 @@ import { supabase } from '@/lib/supabase';
 interface HouseholdResponse {
   household: { id: string; name: string; timezone: string } | null;
   role: string | null;
+  members?: { user_id: string; role: string; users?: { email?: string; full_name?: string } }[];
+  invitations?: { id: string; invited_email: string; role: string; status: string }[];
+}
+
+interface IncomingInvite {
+  id: string;
+  household_id: string;
+  role: string;
+  households?: { name?: string };
 }
 
 export default function SettingsScreen() {
@@ -33,7 +42,9 @@ export default function SettingsScreen() {
   const [fullName, setFullName] = useState('');
   const [pendingConfirmationEmail, setPendingConfirmationEmail] = useState<string | null>(null);
   const [householdName, setHouseholdName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
   const [currentHousehold, setCurrentHousehold] = useState<HouseholdResponse | null>(null);
+  const [incomingInvites, setIncomingInvites] = useState<IncomingInvite[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -48,17 +59,57 @@ export default function SettingsScreen() {
     return () => subscription.unsubscribe();
   }, []);
 
+  async function refreshHousehold() {
+    try {
+      const [hh, inv] = await Promise.all([
+        apiRequest<HouseholdResponse>('/households/current'),
+        apiRequest<{ invitations: IncomingInvite[] }>('/households/invitations/mine'),
+      ]);
+      setCurrentHousehold(hh);
+      setIncomingInvites(inv.invitations ?? []);
+    } catch {
+      // Backend may be offline during UI-only testing
+    }
+  }
+
   useEffect(() => {
     if (!session) {
       setCurrentHousehold(null);
+      setIncomingInvites([]);
       return;
     }
-    apiRequest<HouseholdResponse>('/households/current')
-      .then(setCurrentHousehold)
-      .catch(() => {
-        // Backend may be offline during UI-only testing
-      });
+    refreshHousehold();
   }, [session]);
+
+  async function handleInviteMember() {
+    if (!inviteEmail.trim()) return;
+    setLoading(true);
+    try {
+      await apiRequest('/households/invitations', {
+        method: 'POST',
+        body: JSON.stringify({ invited_email: inviteEmail.trim(), role: 'member' }),
+      });
+      setInviteEmail('');
+      await refreshHousehold();
+      Alert.alert('Invitation Sent', 'Your household member can accept it once they sign in.');
+    } catch (err) {
+      Alert.alert('Invite Error', err instanceof Error ? err.message : 'Could not send invite');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRespondInvite(id: string, action: 'accept' | 'reject') {
+    setLoading(true);
+    try {
+      await apiRequest(`/households/invitations/${id}/${action}`, { method: 'POST' });
+      await refreshHousehold();
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : 'Could not respond');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function handleSubmitAuth() {
     if (!email.trim() || !password) {
@@ -196,12 +247,61 @@ export default function SettingsScreen() {
 
             <GlassCard accentColor="#7C3AED">
               <Text style={styles.cardTitle}>Household</Text>
+              {incomingInvites.map((inv) => (
+                <View key={inv.id} style={styles.hhBox}>
+                  <Text style={styles.cardSub}>
+                    Invited to join <Text style={styles.boldEmail}>{inv.households?.name || 'a household'}</Text>
+                  </Text>
+                  <View style={styles.modeRow}>
+                    <GlassPill
+                      label="Accept"
+                      dotColor="#059669"
+                      onPress={() => handleRespondInvite(inv.id, 'accept')}
+                    />
+                    <GlassPill
+                      label="Decline"
+                      dotColor="#DC2626"
+                      onPress={() => handleRespondInvite(inv.id, 'reject')}
+                    />
+                  </View>
+                </View>
+              ))}
               {currentHousehold?.household ? (
                 <View style={styles.hhBox}>
                   <Text style={styles.hhName}>{currentHousehold.household.name}</Text>
                   <Text style={styles.cardSub}>
-                    Role: {currentHousehold.role?.toUpperCase()} • {currentHousehold.household.timezone}
+                    Role: {currentHousehold.role?.toUpperCase()} • {currentHousehold.household.timezone} •{' '}
+                    {(currentHousehold.members ?? []).length} member(s)
                   </Text>
+                  {(currentHousehold.members ?? []).map((m) => (
+                    <Text key={m.user_id} style={styles.listItem}>
+                      • {m.users?.email || m.user_id} ({m.role})
+                    </Text>
+                  ))}
+                  {currentHousehold.role === 'owner' ? (
+                    <View style={{ marginTop: 10 }}>
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Invite partner by email..."
+                        placeholderTextColor="#94A3B8"
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                        value={inviteEmail}
+                        onChangeText={setInviteEmail}
+                      />
+                      <Pressable
+                        style={styles.secondaryBtn}
+                        onPress={handleInviteMember}
+                        disabled={loading}>
+                        <Text style={styles.secondaryText}>Send Household Invite</Text>
+                      </Pressable>
+                      {(currentHousehold.invitations ?? []).map((inv) => (
+                        <Text key={inv.id} style={styles.listItem}>
+                          Pending invite: {inv.invited_email}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
                 </View>
               ) : (
                 <>

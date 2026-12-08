@@ -95,30 +95,98 @@ def test_pre_ai_noise_filter():
     assert is_obvious_non_obligation("You made a credit card payment") is False
 
 
-def test_project_recurring_calendar_items_next_3_months():
+def test_project_recurring_calendar_items_requires_proven_cadence():
     from app.services.obligations import project_recurring_calendar_items
 
-    obs = [
+    empty_details = {"event_details": [], "task_details": [], "renewal_details": []}
+
+    # 1. Single ad-hoc credit card payment ($780 on Dec 8) -> MUST NOT project into Jan!
+    ad_hoc_cc = [
         normalize_obligation(
             {
-                "id": "ob-rogers",
+                "id": "ob-ws-780",
+                "type": "bill",
+                "category": "Banking and financial notifications",
+                "title": "Wealthsimple credit card payment",
+                "status": "paid",
+                "due_date": "2026-12-08",
+                "bill_details": [{"provider_name": "Wealthsimple", "amount": 780.0, "currency": "CAD"}],
+                **empty_details,
+            },
+            TODAY,
+        )
+    ]
+    assert project_recurring_calendar_items(ad_hoc_cc, date(2027, 1, 1), date(2027, 3, 31), TODAY) == []
+
+    # 2. Single utility bill (no second cycle yet) -> MUST NOT project yet
+    single_bill = [
+        normalize_obligation(
+            {
+                "id": "ob-rogers-1",
                 "type": "bill",
                 "category": "Bills and utilities",
                 "title": "Rogers Wireless Bill",
                 "status": "paid",
                 "due_date": "2026-11-23",
                 "bill_details": [{"provider_name": "Rogers", "amount": 85.0, "currency": "CAD"}],
-                "event_details": [],
-                "task_details": [],
-                "renewal_details": [],
+                **empty_details,
             },
             TODAY,
         )
     ]
-    projected = project_recurring_calendar_items(obs, date(2026, 12, 1), date(2027, 3, 31), TODAY)
+    assert project_recurring_calendar_items(single_bill, date(2026, 12, 1), date(2027, 3, 31), TODAY) == []
+
+    # 3. Proven monthly cadence (Oct 23 + Nov 23, consistent $85) -> projects Dec 23, Jan 23, Feb 23, Mar 23
+    two_monthly_bills = single_bill + [
+        normalize_obligation(
+            {
+                "id": "ob-rogers-0",
+                "type": "bill",
+                "category": "Bills and utilities",
+                "title": "Rogers Wireless Bill",
+                "status": "paid",
+                "due_date": "2026-10-23",
+                "bill_details": [{"provider_name": "Rogers", "amount": 85.0, "currency": "CAD"}],
+                **empty_details,
+            },
+            TODAY,
+        )
+    ]
+    projected = project_recurring_calendar_items(two_monthly_bills, date(2026, 12, 1), date(2027, 3, 31), TODAY)
     dates = [p["date"] for p in projected]
-    assert "2026-12-23" in dates
-    assert "2027-01-23" in dates
-    assert "2027-02-23" in dates
-    assert "2027-03-23" in dates
-    assert all(p["is_projected"] is True for p in projected)
+    assert dates == ["2026-12-23", "2027-01-23", "2027-02-23", "2027-03-23"]
+    assert all(p["amount"] == 85.0 for p in projected)
+
+    # 4. Proven monthly cadence with variable amounts ($90 vs $140 Hydro) -> projects date with amount=None
+    variable_bills = [
+        normalize_obligation(
+            {
+                "id": "ob-hydro-1",
+                "type": "bill",
+                "category": "Bills and utilities",
+                "title": "Hydro One",
+                "status": "paid",
+                "due_date": "2026-10-15",
+                "bill_details": [{"provider_name": "Hydro One", "amount": 90.0, "currency": "CAD"}],
+                **empty_details,
+            },
+            TODAY,
+        ),
+        normalize_obligation(
+            {
+                "id": "ob-hydro-2",
+                "type": "bill",
+                "category": "Bills and utilities",
+                "title": "Hydro One",
+                "status": "paid",
+                "due_date": "2026-11-15",
+                "bill_details": [{"provider_name": "Hydro One", "amount": 140.0, "currency": "CAD"}],
+                **empty_details,
+            },
+            TODAY,
+        ),
+    ]
+    var_proj = project_recurring_calendar_items(variable_bills, date(2027, 1, 1), date(2027, 1, 31), TODAY)
+    assert len(var_proj) == 1
+    assert var_proj[0]["date"] == "2027-01-15"
+    assert var_proj[0]["amount"] is None

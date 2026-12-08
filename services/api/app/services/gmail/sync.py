@@ -250,7 +250,28 @@ async def sync_connection_messages(
             except Exception:
                 msg_ids = []
 
-        # Backfill 90 days of approved senders on initial sync or when history has no new arrivals
+        # Also backfill any approved sender that has 0 synced messages in email_messages yet
+        if approved_addresses:
+            synced_rows = (
+                supabase_client.table("email_messages")
+                .select("from_address")
+                .eq("connection_id", connection["id"])
+                .execute()
+                .data
+                or []
+            )
+            already_synced_addrs = {(r.get("from_address") or "").lower() for r in synced_rows}
+            unbackfilled = [a for a in approved_addresses if a not in already_synced_addrs]
+            if unbackfilled:
+                from_clause = " OR ".join(f"from:{addr}" for addr in unbackfilled[:20])
+                backfill_ids = await gmail_api.list_message_ids(
+                    access_token,
+                    max_results=max_initial,
+                    query=f"({from_clause}) newer_than:{backfill_days}d",
+                )
+                msg_ids = list(dict.fromkeys([*msg_ids, *backfill_ids]))
+
+        # Fallback backfill if nothing from history and nothing from unbackfilled senders
         if not msg_ids:
             if approved_addresses:
                 from_clause = " OR ".join(f"from:{addr}" for addr in approved_addresses[:25])

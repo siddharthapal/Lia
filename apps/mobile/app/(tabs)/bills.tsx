@@ -4,6 +4,7 @@ import { Alert, RefreshControl, ScrollView, StyleSheet, Text } from 'react-nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ObligationRow } from '@/components/ObligationRow';
+import { SyncStatusBanner } from '@/components/SyncStatusBanner';
 import { GlassBackground, GlassCard, GlassSegment } from '@/components/ui/Glass';
 import {
   fetchObligations,
@@ -71,6 +72,8 @@ export default function BillsScreen() {
         }>
         <Text style={styles.kicker}>PAYMENTS & RENEWALS</Text>
         <Text style={styles.heading}>Bills & Renewals</Text>
+
+        <SyncStatusBanner />
 
         <GlassCard accentColor={overdueCount > 0 ? '#DC2626' : '#059669'}>
           <Text style={styles.heroLabel}>DUE THIS MONTH (CAD)</Text>

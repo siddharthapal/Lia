@@ -8,6 +8,8 @@ import {
   fetchObligationDetail,
   formatDueLabel,
   formatMoney,
+  shareObligation,
+  unshareObligation,
   updateObligationStatus,
   type ObligationStatus,
 } from '@/lib/obligations';
@@ -37,6 +39,22 @@ export default function ObligationDetailScreen() {
     }
   }
 
+  async function toggleShare() {
+    if (!ob) return;
+    try {
+      if (ob.visibility === 'shared') {
+        await unshareObligation(ob.id);
+      } else {
+        await shareObligation(ob.id);
+      }
+      queryClient.invalidateQueries({ queryKey: ['obligation', id] });
+      queryClient.invalidateQueries({ queryKey: ['obligations'] });
+      queryClient.invalidateQueries({ queryKey: ['calendar'] });
+    } catch (err) {
+      Alert.alert('Sharing', err instanceof Error ? err.message : 'Could not update sharing');
+    }
+  }
+
   const isDone = ob ? ['completed', 'paid', 'handled'].includes(ob.status) : false;
   const doneStatus: ObligationStatus = ob?.type === 'bill' ? 'paid' : ob?.type === 'renewal' ? 'handled' : 'completed';
 
@@ -63,6 +81,7 @@ export default function ObligationDetailScreen() {
               {ob.provider_name ? <Row label="Provider" value={ob.provider_name} /> : null}
               {ob.start_at ? <Row label="Starts" value={new Date(ob.start_at).toLocaleString('en-CA')} /> : null}
               <Row label="Priority" value={ob.priority} />
+              <Row label="Visibility" value={(ob.visibility ?? 'private').toUpperCase()} />
               <Row label="Created by" value={ob.created_via === 'ai' ? 'LifeAdmin AI' : 'You'} />
               {ob.description ? <Text style={styles.desc}>{ob.description}</Text> : null}
             </GlassCard>
@@ -79,6 +98,11 @@ export default function ObligationDetailScreen() {
                 ) : (
                   <GlassPill label="Undo (Mark Pending)" onPress={() => changeStatus('pending')} />
                 )}
+                <GlassPill
+                  label={ob.visibility === 'shared' ? 'Make Private' : 'Share with Household'}
+                  dotColor="#7C3AED"
+                  onPress={toggleShare}
+                />
                 {!isDone ? <GlassPill label="Dismiss" dotColor="#64748B" onPress={() => changeStatus('dismissed')} /> : null}
                 {!isDone ? <GlassPill label="Cancel" dotColor="#DC2626" onPress={() => changeStatus('cancelled')} /> : null}
               </View>
