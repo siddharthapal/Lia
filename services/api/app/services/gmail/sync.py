@@ -5,6 +5,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 from app.core.audit import write_audit_log
+from app.core.progress import set_progress
 from app.services.gmail import client as gmail_client
 from app.services.gmail.heuristics import parse_sender_header, suggest_sender_category
 
@@ -41,25 +42,66 @@ async def discover_senders_for_connection(
     user_id: str,
     connection: dict[str, Any],
     supabase_client: Any,
-    max_messages: int = 50,
+    max_messages: int = 150,
+    search_query: str | None = None,
     gmail_api: Any = gmail_client,
 ) -> list[dict[str, Any]]:
     """
     Stage 1 — Metadata-Only Sender Discovery (PRD §7.2).
     Never retrieves email bodies and never sends email content to AI.
+    Uses subject-targeted bill/appointment/school discovery so 90 days of real bills surface reliably,
+    plus optional live Gmail search when the user looks up a specific sender.
     """
     access_token = await gmail_api.get_valid_access_token(connection, supabase_client)
-    msg_ids = await gmail_api.list_message_ids(access_token, max_results=max_messages)
+    set_progress(user_id, "discover", 10, "Listing recent & bill emails...")
+    if search_query and search_query.strip():
+        msg_ids = await gmail_api.list_message_ids(
+            access_token,
+            max_results=40,
+            query=f"{search_query.strip()} newer_than:365d",
+        )
+    else:
+        recent_ids = await gmail_api.list_message_ids(
+            access_token,
+            max_results=max_messages,
+            query="newer_than:90d -category:promotions -category:social",
+        )
+        # Subject-targeted query avoids footer noise ("payment") and reaches full 90 days of real bills/notices
+        targeted_ids = await gmail_api.list_message_ids(
+            access_token,
+            max_results=150,
+            query='subject:(bill OR invoice OR statement OR renewal OR appointment OR "due date" OR school OR daycare) newer_than:90d',
+        )
+        # Put bill/appointment/school matches FIRST so they are never starved
+        msg_ids = list(dict.fromkeys([*targeted_ids, *recent_ids]))[:160]
 
-    sem = asyncio.Semaphore(15)
+    sem = asyncio.Semaphore(6)
+    total_msgs = max(1, len(msg_ids))
+    completed_msgs = 0
 
     async def _fetch_meta(mid: str) -> dict[str, Any] | None:
+        nonlocal completed_msgs
         async with sem:
-            try:
-                return await gmail_api.fetch_message_metadata(access_token, mid)
-            except Exception:
-                return None
+            res = None
+            for attempt in range(2):
+                try:
+                    res = await gmail_api.fetch_message_metadata(access_token, mid)
+                    break
+                except Exception:
+                    if attempt == 0:
+                        await asyncio.sleep(0.4)
+            completed_msgs += 1
+            if completed_msgs % 10 == 0 or completed_msgs == total_msgs:
+                pct = 15 + int((completed_msgs / total_msgs) * 65)
+                set_progress(
+                    user_id,
+                    "discover",
+                    pct,
+                    f"Reading email headers ({completed_msgs}/{total_msgs})...",
+                )
+            return res
 
+    set_progress(user_id, "discover", 15, f"Reading email headers (0/{len(msg_ids)})...")
     metas = await asyncio.gather(*(_fetch_meta(mid) for mid in msg_ids))
 
     grouped: dict[str, dict[str, Any]] = defaultdict(
@@ -84,7 +126,15 @@ async def discover_senders_for_connection(
             bucket["latest_at"] = received_iso
 
     discovered: list[dict[str, Any]] = []
-    for email_addr, info in grouped.items():
+    total_senders = max(1, len(grouped))
+    for idx, (email_addr, info) in enumerate(grouped.items(), start=1):
+        if idx % 5 == 0 or idx == total_senders:
+            set_progress(
+                user_id,
+                "discover",
+                80 + int((idx / total_senders) * 18),
+                f"Saving senders ({idx}/{total_senders})...",
+            )
         suggested_cat, confidence = suggest_sender_category(email_addr, info["display_name"])
         sender_resp = (
             supabase_client.table("senders")
@@ -135,6 +185,7 @@ async def discover_senders_for_connection(
         resource_id=connection["id"],
         metadata={"discovered_senders": len(discovered), "scanned_messages": len(msg_ids)},
     )
+    set_progress(user_id, "discover", 100, "Senders ready!")
     return discovered
 
 
@@ -155,14 +206,8 @@ async def sync_connection_messages(
 
     access_token = await gmail_api.get_valid_access_token(connection, supabase_client)
     history_id = connection.get("gmail_history_id")
+    last_synced_at = connection.get("last_synced_at")
     new_history_id: str | None = None
-
-    if history_id:
-        msg_ids, new_history_id = await gmail_api.list_history_message_ids(access_token, history_id)
-    else:
-        msg_ids = await gmail_api.list_message_ids(access_token, max_results=max_initial, query="newer_than:14d")
-        profile = await gmail_api.fetch_gmail_profile(access_token)
-        new_history_id = profile.get("historyId")
 
     # Load user's sender permission map keyed by lowercase email_address
     perms_resp = (
@@ -172,24 +217,59 @@ async def sync_connection_messages(
         .execute()
     )
     permission_by_email: dict[str, tuple[str, str]] = {}
+    approved_addresses: list[str] = []
     for row in perms_resp.data or []:
         sender_info = row.get("senders") or {}
         addr = (sender_info.get("email_address") or "").lower()
         if addr:
             permission_by_email[addr] = (row["status"], sender_info["id"])
+            if row["status"] == "approved":
+                approved_addresses.append(addr)
+
+    msg_ids: list[str] = []
+    if history_id and last_synced_at:
+        try:
+            msg_ids, new_history_id = await gmail_api.list_history_message_ids(access_token, history_id)
+        except Exception:
+            msg_ids = []
+
+    # Backfill recent emails from approved senders on initial sync or when history has no new arrivals
+    if not msg_ids:
+        if approved_addresses:
+            from_clause = " OR ".join(f"from:{addr}" for addr in approved_addresses[:15])
+            query = f"({from_clause}) newer_than:30d"
+        else:
+            query = "newer_than:14d"
+        msg_ids = await gmail_api.list_message_ids(access_token, max_results=max_initial, query=query)
+        profile = await gmail_api.fetch_gmail_profile(access_token)
+        new_history_id = profile.get("historyId")
 
     counts = {"queued": 0, "skipped_unapproved": 0, "already_seen": 0}
 
     for msg_id in msg_ids:
         existing_msg = (
             supabase_client.table("email_messages")
-            .select("id")
+            .select("id, from_address")
             .eq("connection_id", connection["id"])
             .eq("gmail_message_id", msg_id)
             .limit(1)
             .execute()
         )
         if existing_msg and existing_msg.data:
+            existing_row = existing_msg.data[0]
+            existing_addr = (existing_row.get("from_address") or "").lower()
+            if permission_by_email.get(existing_addr, ("unregistered", None))[0] == "approved":
+                # Promote previously skipped_unapproved message if user just approved this sender
+                promoted = (
+                    supabase_client.table("email_processing_records")
+                    .update({"status": "queued", "sender_permission_snapshot": "approved"})
+                    .eq("email_message_id", existing_row["id"])
+                    .eq("status", "skipped_unapproved")
+                    .execute()
+                )
+                if promoted and promoted.data:
+                    counts["queued"] += 1
+                    continue
             counts["already_seen"] += 1
             continue
 

@@ -27,6 +27,7 @@ class SenderPermissionUpdate(BaseModel):
 @router.post("/discover")
 async def discover_senders(
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    q: str | None = Query(default=None, max_length=100),
 ) -> dict[str, Any]:
     client = get_supabase_admin()
     conn_resp = (
@@ -44,6 +45,7 @@ async def discover_senders(
         user_id=current_user.user_id,
         connection=conn_resp.data[0],
         supabase_client=client,
+        search_query=q,
     )
     return {"discovered_count": len(discovered), "senders": discovered}
 

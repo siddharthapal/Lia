@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as WebBrowser from 'expo-web-browser';
 import { router } from 'expo-router';
@@ -41,12 +42,44 @@ interface SenderItem {
 
 export default function GmailSendersScreen() {
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const [gmailStatus, setGmailStatus] = useState<GmailStatus | null>(null);
   const [senders, setSenders] = useState<SenderItem[]>([]);
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'excluded'>('all');
   const [search, setSearch] = useState('');
   const [manualEmail, setManualEmail] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
+  const [activeAction, setActiveAction] = useState<'scan' | 'discover' | 'other' | null>(null);
+  const [progress, setProgress] = useState<number>(0);
+  const progressTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const loading = loadingLabel !== null;
+
+  const stopProgress = useCallback(() => {
+    if (progressTimerRef.current) {
+      clearInterval(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+  }, []);
+
+  const pollBackendProgress = useCallback(
+    (action: 'discover' | 'scan') => {
+      stopProgress();
+      progressTimerRef.current = setInterval(async () => {
+        try {
+          const res = await apiRequest<{ pct: number; stage: string }>(`/progress/${action}`);
+          if (res.pct > 0) {
+            setProgress(res.pct);
+            setLoadingLabel(res.stage);
+          }
+        } catch {
+          // ignore transient poll errors
+        }
+      }, 450);
+    },
+    [stopProgress]
+  );
+
+  useEffect(() => () => stopProgress(), [stopProgress]);
 
   const loadData = useCallback(async () => {
     try {
@@ -68,7 +101,7 @@ export default function GmailSendersScreen() {
   }, [loadData]);
 
   async function handleConnectGmail() {
-    setLoading(true);
+    setLoadingLabel('Opening Google...');
     try {
       const { auth_url } = await apiRequest<{ auth_url: string }>('/gmail/oauth/start', {
         method: 'POST',
@@ -81,52 +114,100 @@ export default function GmailSendersScreen() {
         err instanceof Error ? err.message : 'Could not start Gmail OAuth'
       );
     } finally {
-      setLoading(false);
+      setLoadingLabel(null);
     }
   }
 
-  async function handleDiscoverSenders() {
-    setLoading(true);
+  async function handleDiscoverSenders(searchQuery?: string) {
+    setActiveAction('discover');
+    setProgress(5);
+    setLoadingLabel(
+      searchQuery ? `Searching Gmail for "${searchQuery}"...` : 'Listing recent & bill emails...'
+    );
+    pollBackendProgress('discover');
     try {
-      const res = await apiRequest<{ discovered_count: number }>('/senders/discover', {
+      const url = searchQuery
+        ? `/senders/discover?q=${encodeURIComponent(searchQuery)}`
+        : '/senders/discover';
+      const res = await apiRequest<{ discovered_count: number }>(url, {
         method: 'POST',
       });
-      Alert.alert('Discovery Complete', `Scanned metadata for ${res.discovered_count} senders.`);
+      stopProgress();
+      setProgress(100);
+      setLoadingLabel('Senders ready!');
       await loadData();
+      if (!searchQuery) {
+        Alert.alert(
+          'Senders Found',
+          `Found ${res.discovered_count} recent senders. Approve the ones you want LifeAdmin to track, then tap "Scan Approved Emails".`
+        );
+      }
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Discovery failed');
     } finally {
-      setLoading(false);
+      stopProgress();
+      setLoadingLabel(null);
+      setActiveAction(null);
+      setProgress(0);
     }
   }
 
-  async function handleSyncNow() {
-    setLoading(true);
+  async function handleScanApprovedEmails() {
+    if (approvedCount === 0) {
+      Alert.alert('No Approved Senders', 'Approve at least one sender below first.');
+      return;
+    }
+    setActiveAction('scan');
+    setProgress(8);
     try {
-      const res = await apiRequest<{ queued: number; skipped_unapproved: number }>('/gmail/sync', {
-        method: 'POST',
-      });
-      Alert.alert(
-        'Sync Complete',
-        `Queued ${res.queued} approved messages. Skipped ${res.skipped_unapproved} unapproved.`
-      );
+      setLoadingLabel('Checking for new emails...');
+      await apiRequest('/gmail/sync', { method: 'POST' });
+
+      setProgress(30);
+      setLoadingLabel('Analyzing approved emails...');
+      pollBackendProgress('scan');
+      const res = await apiRequest<{
+        processed: number;
+        obligations_created: number;
+        obligations_updated: number;
+        needs_review: number;
+        duplicates: number;
+      }>('/intelligence/process', { method: 'POST' });
+
+      stopProgress();
+      setProgress(100);
+      setLoadingLabel('Done!');
+      queryClient.invalidateQueries({ queryKey: ['review-queue'] });
+      queryClient.invalidateQueries({ queryKey: ['important-emails'] });
       await loadData();
+
+      Alert.alert(
+        'Inbox Scan Complete',
+        `Reviewed ${res.processed} approved emails.\n• ${res.obligations_created} new items added\n• ${res.obligations_updated} items updated\n• ${res.needs_review} waiting for your confirmation`,
+        [
+          { text: 'Stay Here', style: 'cancel' },
+          { text: 'View on Home', onPress: () => router.replace('/(tabs)') },
+        ]
+      );
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Sync failed');
+      Alert.alert('Scan Error', err instanceof Error ? err.message : 'Could not scan emails');
     } finally {
-      setLoading(false);
+      stopProgress();
+      setLoadingLabel(null);
+      setActiveAction(null);
+      setProgress(0);
     }
   }
 
   async function handleDisconnect() {
-    setLoading(true);
+    setLoadingLabel('Disconnecting...');
     try {
       await apiRequest('/gmail/disconnect', { method: 'DELETE' });
       await loadData();
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Disconnect failed');
     } finally {
-      setLoading(false);
+      setLoadingLabel(null);
     }
   }
 
@@ -144,7 +225,7 @@ export default function GmailSendersScreen() {
 
   async function handleAddManual() {
     if (!manualEmail.trim()) return;
-    setLoading(true);
+    setLoadingLabel('Adding sender...');
     try {
       await apiRequest('/senders', {
         method: 'POST',
@@ -155,7 +236,7 @@ export default function GmailSendersScreen() {
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Could not add sender');
     } finally {
-      setLoading(false);
+      setLoadingLabel(null);
     }
   }
 
@@ -205,26 +286,37 @@ export default function GmailSendersScreen() {
             <View style={styles.btnCol}>
               <Pressable
                 style={({ pressed }) => [styles.primaryBtnOuter, pressed && { opacity: 0.8 }]}
-                onPress={handleDiscoverSenders}
+                onPress={handleScanApprovedEmails}
                 disabled={loading}>
                 <LinearGradient colors={['#0284C7', '#4F46E5']} style={styles.primaryBtn}>
-                  {loading ? (
+                  {activeAction === 'scan' ? (
                     <View style={styles.loadingRow}>
                       <ActivityIndicator color="#FFFFFF" size="small" />
-                      <Text style={styles.primaryText}>Scanning Gmail Headers...</Text>
+                      <Text style={styles.primaryText}>Scanning...</Text>
                     </View>
                   ) : (
-                    <Text style={styles.primaryText}>Discover Senders</Text>
+                    <Text style={styles.primaryText}>Scan Approved Emails</Text>
                   )}
                 </LinearGradient>
               </Pressable>
 
               <View style={styles.btnRow}>
                 <Pressable
-                  style={({ pressed }) => [styles.secondaryBtn, { flex: 1 }, pressed && { opacity: 0.75 }]}
-                  onPress={handleSyncNow}
+                  style={({ pressed }) => [
+                    styles.secondaryBtn,
+                    { flex: 1 },
+                    pressed && { opacity: 0.75 },
+                  ]}
+                  onPress={() => handleDiscoverSenders()}
                   disabled={loading}>
-                  <Text style={styles.secondaryText}>Sync Now</Text>
+                  {activeAction === 'discover' ? (
+                    <View style={styles.loadingRow}>
+                      <ActivityIndicator color="#0284C7" size="small" />
+                      <Text style={styles.secondaryText}>Finding...</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.secondaryText}>Find More Senders</Text>
+                  )}
                 </Pressable>
                 <Pressable
                   style={({ pressed }) => [styles.dangerBtn, pressed && { opacity: 0.75 }]}
@@ -233,6 +325,25 @@ export default function GmailSendersScreen() {
                   <Text style={styles.dangerText}>Disconnect</Text>
                 </Pressable>
               </View>
+
+              {loading && (activeAction === 'scan' || activeAction === 'discover') ? (
+                <View style={styles.progressPanel}>
+                  <View style={styles.progressHeader}>
+                    <Text style={styles.progressStage} numberOfLines={1}>
+                      {loadingLabel}
+                    </Text>
+                    <Text style={styles.progressPct}>{progress}%</Text>
+                  </View>
+                  <View style={styles.progressTrack}>
+                    <LinearGradient
+                      colors={['#0284C7', '#4F46E5']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={[styles.progressBar, { width: `${progress}%` }]}
+                    />
+                  </View>
+                </View>
+              ) : null}
             </View>
           ) : (
             <Pressable
@@ -263,13 +374,23 @@ export default function GmailSendersScreen() {
             ))}
           </View>
 
-          <TextInput
-            style={styles.input}
-            placeholder="Search discovered senders..."
-            placeholderTextColor="#94A3B8"
-            value={search}
-            onChangeText={setSearch}
-          />
+          <View style={styles.manualRow}>
+            <TextInput
+              style={[styles.input, { flex: 1, marginBottom: 0 }]}
+              placeholder="Search senders (e.g. Rogers, Hydro)..."
+              placeholderTextColor="#94A3B8"
+              value={search}
+              onChangeText={setSearch}
+            />
+            {search.trim().length >= 2 ? (
+              <Pressable
+                style={styles.searchGmailBtn}
+                onPress={() => handleDiscoverSenders(search.trim())}
+                disabled={loading}>
+                <Text style={styles.searchGmailText}>Search Gmail</Text>
+              </Pressable>
+            ) : null}
+          </View>
 
           <View style={styles.manualRow}>
             <TextInput
@@ -341,6 +462,43 @@ const styles = StyleSheet.create({
   primaryBtnOuter: { borderRadius: 12, overflow: 'hidden' },
   primaryBtn: { paddingVertical: 13, paddingHorizontal: 14, alignItems: 'center' },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  progressPanel: {
+    marginTop: 4,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.25)',
+    gap: 8,
+  },
+  progressHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  progressStage: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  progressPct: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0284C7',
+    fontVariant: ['tabular-nums'],
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(148, 163, 184, 0.25)',
+    overflow: 'hidden',
+  },
+  progressBar: {
+    height: '100%',
+    borderRadius: 999,
+  },
   primaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
   secondaryBtn: {
     backgroundColor: 'rgba(255,255,255,0.78)',
@@ -380,6 +538,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   addBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  searchGmailBtn: {
+    backgroundColor: '#0284C7',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 12,
+  },
+  searchGmailText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   emptyText: { fontSize: 13, color: '#64748B', paddingLeft: 6 },
   senderRow: {
     paddingVertical: 10,

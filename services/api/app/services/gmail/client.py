@@ -165,6 +165,21 @@ async def fetch_message_metadata(access_token: str, message_id: str) -> dict[str
         return resp.json()
 
 
+async def fetch_message_full(access_token: str, message_id: str) -> dict[str, Any]:
+    """
+    Stage 2 Approved-Only Body Retrieval (PRD §7.2).
+    MUST ONLY be called after verifying sender_permissions.status == 'approved'.
+    """
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.get(
+            f"{GMAIL_API_BASE}/messages/{message_id}",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"format": "full"},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
 async def list_history_message_ids(
     access_token: str,
     start_history_id: str,
