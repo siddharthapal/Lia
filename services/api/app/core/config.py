@@ -1,7 +1,8 @@
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
+_parents = Path(__file__).resolve().parents
+ROOT_ENV = (_parents[4] if len(_parents) > 4 else _parents[-1]) / ".env"
 
 
 class Settings(BaseSettings):
