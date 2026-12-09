@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -11,11 +10,18 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as WebBrowser from 'expo-web-browser';
 import { router } from 'expo-router';
 
-import { GlassBackground, GlassCard, GlassPill } from '@/components/ui/Glass';
+import {
+  BackButton,
+  GlassBackground,
+  GlassCard,
+  GlassPill,
+  GlassSegment,
+  PrimaryButton,
+} from '@/components/ui/Glass';
+import { Palette, Radii, Spacing } from '@/constants/theme';
 import { apiRequest } from '@/lib/api';
 
 interface GmailConnection {
@@ -45,12 +51,15 @@ interface SenderItem {
   };
 }
 
+const SENDER_FILTERS = ['All', 'Pending', 'Approved', 'Excluded'] as const;
+type SenderFilterLabel = (typeof SENDER_FILTERS)[number];
+
 export default function GmailSendersScreen() {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const [gmailStatus, setGmailStatus] = useState<GmailStatus | null>(null);
   const [senders, setSenders] = useState<SenderItem[]>([]);
-  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'excluded'>('all');
+  const [filter, setFilter] = useState<SenderFilterLabel>('All');
   const [selectedInboxId, setSelectedInboxId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [manualEmail, setManualEmail] = useState('');
@@ -89,15 +98,16 @@ export default function GmailSendersScreen() {
 
   const loadData = useCallback(async () => {
     try {
+      const apiFilter = filter.toLowerCase();
       const [statusResp, sendersResp] = await Promise.all([
         apiRequest<GmailStatus>('/gmail/status'),
         apiRequest<{ senders: SenderItem[] }>(
-          `/senders${filter !== 'all' ? `?status=${filter}` : ''}`
+          `/senders${apiFilter !== 'all' ? `?status=${apiFilter}` : ''}`
         ),
       ]);
       setGmailStatus(statusResp);
       setSenders(sendersResp.senders ?? []);
-    } catch (err) {
+    } catch {
       // Unauthenticated or backend offline
     }
   }, [filter]);
@@ -112,6 +122,7 @@ export default function GmailSendersScreen() {
       const { auth_url } = await apiRequest<{ auth_url: string }>('/gmail/oauth/start', {
         method: 'POST',
       });
+      setLoadingLabel(null);
       await WebBrowser.openAuthSessionAsync(auth_url, 'lia://gmail-connected');
       await loadData();
     } catch (err) {
@@ -159,10 +170,6 @@ export default function GmailSendersScreen() {
   }
 
   async function handleScanApprovedEmails() {
-    if (approvedCount === 0) {
-      Alert.alert('No Approved Senders', 'Approve at least one sender below first.');
-      return;
-    }
     setActiveAction('scan');
     setProgress(8);
     try {
@@ -184,7 +191,8 @@ export default function GmailSendersScreen() {
       setProgress(100);
       setLoadingLabel('Done!');
       queryClient.invalidateQueries({ queryKey: ['review-queue'] });
-      queryClient.invalidateQueries({ queryKey: ['important-emails'] });
+      queryClient.invalidateQueries({ queryKey: ['obligations'] });
+      queryClient.invalidateQueries({ queryKey: ['calendar'] });
       await loadData();
 
       Alert.alert(
@@ -262,7 +270,8 @@ export default function GmailSendersScreen() {
     }
   }
 
-  const connections = gmailStatus?.connections ?? (gmailStatus?.connection ? [gmailStatus.connection] : []);
+  const connections =
+    gmailStatus?.connections ?? (gmailStatus?.connection ? [gmailStatus.connection] : []);
 
   const filteredSenders = senders.filter((s) => {
     if (selectedInboxId && s.connection_id !== selectedInboxId) return false;
@@ -284,18 +293,18 @@ export default function GmailSendersScreen() {
         contentContainerStyle={[
           styles.content,
           { paddingTop: insets.top + 14, paddingBottom: 48 },
-        ]}>
+        ]}
+        showsVerticalScrollIndicator={false}>
         <View style={styles.topBar}>
-          <GlassPill label="← Back" onPress={() => router.back()} />
-        </View>
-        <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.kicker}>PRIVACY-FIRST INBOX</Text>
-            <Text style={styles.heading}>Gmail & Senders</Text>
-          </View>
+          <BackButton onPress={() => router.back()} />
         </View>
 
-        <GlassCard accentColor="#0284C7">
+        <View>
+          <Text style={styles.eyebrow}>Privacy-First Inbox</Text>
+          <Text style={styles.heading}>Gmail & Senders</Text>
+        </View>
+
+        <GlassCard>
           <Text style={styles.cardTitle}>
             {connections.length > 0
               ? `Connected Inboxes (${connections.length})`
@@ -308,7 +317,6 @@ export default function GmailSendersScreen() {
 
           {connections.length > 0 ? (
             <View style={styles.btnCol}>
-              {/* Connected Gmail Accounts List */}
               {connections.map((conn) => (
                 <View key={conn.id} style={styles.accountRow}>
                   <View style={styles.accountLeft}>
@@ -320,56 +328,35 @@ export default function GmailSendersScreen() {
                   <Pressable
                     onPress={() => handleDisconnect(conn)}
                     disabled={loading}
-                    style={styles.disconnectMini}>
+                    style={({ pressed }) => [styles.disconnectMini, pressed && { opacity: 0.7 }]}>
                     <Text style={styles.disconnectMiniText}>Remove</Text>
                   </Pressable>
                 </View>
               ))}
 
-              <Pressable
-                style={({ pressed }) => [styles.primaryBtnOuter, pressed && { opacity: 0.8 }]}
+              <PrimaryButton
+                label={activeAction === 'scan' ? 'Scanning...' : 'Scan Approved Emails'}
                 onPress={handleScanApprovedEmails}
-                disabled={loading}>
-                <LinearGradient colors={['#0284C7', '#4F46E5']} style={styles.primaryBtn}>
-                  {activeAction === 'scan' ? (
-                    <View style={styles.loadingRow}>
-                      <ActivityIndicator color="#FFFFFF" size="small" />
-                      <Text style={styles.primaryText}>Scanning...</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.primaryText}>Scan Approved Emails</Text>
-                  )}
-                </LinearGradient>
-              </Pressable>
+                loading={activeAction === 'scan'}
+                disabled={loading}
+              />
 
               <View style={styles.btnRow}>
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.secondaryBtn,
-                    { flex: 1 },
-                    pressed && { opacity: 0.75 },
-                  ]}
+                <PrimaryButton
+                  label={activeAction === 'discover' ? 'Finding...' : 'Find Senders'}
+                  variant="secondary"
                   onPress={() => handleDiscoverSenders()}
-                  disabled={loading}>
-                  {activeAction === 'discover' ? (
-                    <View style={styles.loadingRow}>
-                      <ActivityIndicator color="#0284C7" size="small" />
-                      <Text style={styles.secondaryText}>Finding...</Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.secondaryText}>Find Senders</Text>
-                  )}
-                </Pressable>
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.addAccountBtn,
-                    { flex: 1 },
-                    pressed && { opacity: 0.75 },
-                  ]}
+                  loading={activeAction === 'discover'}
+                  disabled={loading}
+                  style={{ flex: 1 }}
+                />
+                <PrimaryButton
+                  label="+ Add Gmail"
+                  variant="secondary"
                   onPress={handleConnectGmail}
-                  disabled={loading}>
-                  <Text style={styles.addAccountText}>+ Add Gmail</Text>
-                </Pressable>
+                  disabled={loading}
+                  style={{ flex: 1 }}
+                />
               </View>
 
               {loading && (activeAction === 'scan' || activeAction === 'discover') ? (
@@ -381,39 +368,31 @@ export default function GmailSendersScreen() {
                     <Text style={styles.progressPct}>{progress}%</Text>
                   </View>
                   <View style={styles.progressTrack}>
-                    <LinearGradient
-                      colors={['#0284C7', '#4F46E5']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={[styles.progressBar, { width: `${progress}%` }]}
-                    />
+                    <View style={[styles.progressBar, { width: `${progress}%` }]} />
                   </View>
                 </View>
               ) : null}
             </View>
           ) : (
-            <Pressable
-              style={({ pressed }) => [styles.primaryBtnOuter, pressed && { opacity: 0.8 }]}
+            <PrimaryButton
+              label="Authorize Gmail (Read-Only)"
               onPress={handleConnectGmail}
-              disabled={loading}>
-              <LinearGradient colors={['#0284C7', '#4F46E5']} style={styles.primaryBtn}>
-                {loading ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.primaryText}>Authorize Gmail (Read-Only)</Text>
-                )}
-              </LinearGradient>
-            </Pressable>
+              loading={loading}
+            />
           )}
         </GlassCard>
 
-        <GlassCard accentColor="#7C3AED">
-          <Text style={styles.cardTitle}>Sender Allowlist ({approvedCount} approved)</Text>
+        <GlassCard>
+          <View style={styles.listHeader}>
+            <Text style={styles.cardTitle}>Sender Allowlist</Text>
+            <Text style={styles.countBadge}>{approvedCount} approved</Text>
+          </View>
+
           {connections.length > 1 ? (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.filterRow}>
+              contentContainerStyle={styles.inboxRow}>
               <GlassPill
                 label="All Inboxes"
                 active={selectedInboxId === null}
@@ -429,68 +408,64 @@ export default function GmailSendersScreen() {
               ))}
             </ScrollView>
           ) : null}
-          <View style={styles.filterRow}>
-            {(['all', 'pending', 'approved', 'excluded'] as const).map((f) => (
-              <GlassPill
-                key={f}
-                label={f[0].toUpperCase() + f.slice(1)}
-                active={filter === f}
-                onPress={() => setFilter(f)}
-              />
-            ))}
+
+          <View style={{ marginVertical: 10 }}>
+            <GlassSegment options={SENDER_FILTERS} value={filter} onChange={setFilter} />
           </View>
 
           <View style={styles.manualRow}>
             <TextInput
-              style={[styles.input, { flex: 1, marginBottom: 0 }]}
-              placeholder="Search senders (e.g. Rogers, Hydro)..."
-              placeholderTextColor="#94A3B8"
+              style={[styles.input, { flex: 1 }]}
+              placeholder="Search senders (e.g. Rogers, Hydro)"
+              placeholderTextColor={Palette.inkFaint}
               value={search}
               onChangeText={setSearch}
             />
             {search.trim().length >= 2 ? (
               <Pressable
-                style={styles.searchGmailBtn}
+                style={({ pressed }) => [styles.actionChipBtn, pressed && { opacity: 0.75 }]}
                 onPress={() => handleDiscoverSenders(search.trim())}
                 disabled={loading}>
-                <Text style={styles.searchGmailText}>Search Gmail</Text>
+                <Text style={styles.actionChipText}>Search Gmail</Text>
               </Pressable>
             ) : null}
           </View>
 
           <View style={styles.manualRow}>
             <TextInput
-              style={[styles.input, { flex: 1, marginBottom: 0 }]}
-              placeholder="Add sender manually (e.g. bills@rogers.com)"
-              placeholderTextColor="#94A3B8"
+              style={[styles.input, { flex: 1 }]}
+              placeholder="Add sender manually (bills@rogers.com)"
+              placeholderTextColor={Palette.inkFaint}
               autoCapitalize="none"
               keyboardType="email-address"
               value={manualEmail}
               onChangeText={setManualEmail}
             />
-            <Pressable style={styles.addBtn} onPress={handleAddManual}>
-              <Text style={styles.addBtnText}>Add</Text>
+            <Pressable
+              style={({ pressed }) => [styles.actionChipBtn, pressed && { opacity: 0.75 }]}
+              onPress={handleAddManual}>
+              <Text style={styles.actionChipText}>Add</Text>
             </Pressable>
           </View>
 
           {filteredSenders.length === 0 ? (
             <Text style={styles.emptyText}>
-              No senders here yet. Connect Gmail and tap Discover Senders.
+              No senders here yet. Connect Gmail and tap Find Senders.
             </Text>
           ) : (
-            filteredSenders.map((sender) => (
-              <View key={sender.id} style={styles.senderRow}>
+            filteredSenders.map((sender, idx) => (
+              <View key={sender.id} style={[styles.senderRow, idx === 0 && styles.senderRowFirst]}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.senderName}>
+                  <Text style={styles.senderName} numberOfLines={1}>
                     {sender.display_name || sender.email_address}
                   </Text>
-                  <Text style={styles.senderMeta}>
-                    {sender.email_address} • {sender.message_count} msgs
+                  <Text style={styles.senderMeta} numberOfLines={2}>
+                    {sender.email_address} · {sender.message_count} msgs
                     {connections.length > 1 && sender.inbox_email
-                      ? ` • via ${sender.inbox_email.split('@')[0]}`
+                      ? ` · ${sender.inbox_email.split('@')[0]}`
                       : ''}
                     {sender.permission?.assigned_category
-                      ? ` • ${sender.permission.assigned_category}`
+                      ? ` · ${sender.permission.assigned_category}`
                       : ''}
                   </Text>
                 </View>
@@ -498,13 +473,13 @@ export default function GmailSendersScreen() {
                   <GlassPill
                     label="Approve"
                     active={sender.permission?.status === 'approved'}
-                    dotColor="#059669"
+                    dotColor={Palette.sage}
                     onPress={() => handlePermission(sender.id, 'approved')}
                   />
                   <GlassPill
                     label="Exclude"
                     active={sender.permission?.status === 'excluded'}
-                    dotColor="#DC2626"
+                    dotColor={Palette.crimson}
                     onPress={() => handlePermission(sender.id, 'excluded')}
                   />
                 </View>
@@ -519,13 +494,19 @@ export default function GmailSendersScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 18, gap: 14 },
+  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.sectionGap },
   topBar: { flexDirection: 'row', justifyContent: 'flex-start' },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  kicker: { fontSize: 11, fontWeight: '700', letterSpacing: 1.2, color: '#0284C7' },
-  heading: { fontSize: 28, fontWeight: '800', color: '#0F172A' },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A', paddingLeft: 6, marginBottom: 4 },
-  cardSub: { fontSize: 13, color: '#475569', paddingLeft: 6, marginBottom: 12, lineHeight: 19 },
+  eyebrow: { fontSize: 13, fontWeight: '600', color: Palette.inkMuted, marginBottom: 2 },
+  heading: { fontSize: 30, fontWeight: '700', color: Palette.ink, letterSpacing: -0.7 },
+  listHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: Palette.ink, letterSpacing: -0.25 },
+  countBadge: { fontSize: 12.5, fontWeight: '600', color: Palette.inkMuted },
+  cardSub: { fontSize: 13.5, color: Palette.inkMuted, lineHeight: 20, marginTop: 4, marginBottom: 14 },
   btnCol: { gap: 10 },
   btnRow: { flexDirection: 'row', gap: 10 },
   accountRow: {
@@ -533,43 +514,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    borderRadius: Radii.md,
+    backgroundColor: Palette.surfaceMuted,
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderColor: Palette.border,
   },
-  accountLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-  connectedDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#059669' },
-  accountEmail: { fontSize: 13, fontWeight: '700', color: '#0F172A', flex: 1 },
+  accountLeft: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1 },
+  connectedDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Palette.sage },
+  accountEmail: { fontSize: 13.5, fontWeight: '600', color: Palette.ink, flex: 1 },
   disconnectMini: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: 'rgba(220, 38, 38, 0.08)',
+    backgroundColor: Palette.crimsonSoft,
   },
-  disconnectMiniText: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
-  addAccountBtn: {
-    backgroundColor: 'rgba(14, 165, 233, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(2, 132, 199, 0.35)',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-  },
-  addAccountText: { color: '#0369A1', fontWeight: '700', fontSize: 14 },
-  primaryBtnOuter: { borderRadius: 12, overflow: 'hidden' },
-  primaryBtn: { paddingVertical: 13, paddingHorizontal: 14, alignItems: 'center' },
-  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  disconnectMiniText: { fontSize: 12, fontWeight: '700', color: Palette.crimson },
   progressPanel: {
     marginTop: 4,
     padding: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+    borderRadius: Radii.md,
+    backgroundColor: Palette.surfaceMuted,
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.25)',
+    borderColor: Palette.border,
     gap: 8,
   },
   progressHeader: {
@@ -578,82 +546,52 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  progressStage: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#334155',
-  },
+  progressStage: { flex: 1, fontSize: 13, fontWeight: '600', color: Palette.inkSecondary },
   progressPct: {
     fontSize: 13,
-    fontWeight: '800',
-    color: '#0284C7',
+    fontWeight: '700',
+    color: Palette.ink,
     fontVariant: ['tabular-nums'],
   },
   progressTrack: {
-    height: 6,
+    height: 5,
     borderRadius: 999,
-    backgroundColor: 'rgba(148, 163, 184, 0.25)',
+    backgroundColor: Palette.hairline,
     overflow: 'hidden',
   },
   progressBar: {
     height: '100%',
     borderRadius: 999,
+    backgroundColor: Palette.primary,
   },
-  primaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
-  secondaryBtn: {
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(148,163,184,0.35)',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-  },
-  secondaryText: { color: '#0F172A', fontWeight: '600', fontSize: 14 },
-  dangerBtn: {
-    backgroundColor: 'rgba(220,38,38,0.1)',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-  },
-  dangerText: { color: '#DC2626', fontWeight: '700', fontSize: 14 },
-  filterRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginVertical: 10, paddingLeft: 6 },
+  inboxRow: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
   input: {
     borderWidth: 1,
-    borderColor: 'rgba(148,163,184,0.35)',
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderColor: Palette.borderStrong,
+    backgroundColor: Palette.surfaceMuted,
+    borderRadius: Radii.md,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
     fontSize: 14,
-    color: '#0F172A',
-    marginBottom: 10,
+    color: Palette.ink,
   },
-  manualRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 12 },
-  addBtn: {
-    backgroundColor: '#0F172A',
+  manualRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 10 },
+  actionChipBtn: {
+    backgroundColor: Palette.primary,
     paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 12,
+    paddingVertical: 11.5,
+    borderRadius: Radii.md,
   },
-  addBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
-  searchGmailBtn: {
-    backgroundColor: '#0284C7',
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderRadius: 12,
-  },
-  searchGmailText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
-  emptyText: { fontSize: 13, color: '#64748B', paddingLeft: 6 },
+  actionChipText: { color: Palette.inkInverse, fontWeight: '600', fontSize: 13.5 },
+  emptyText: { fontSize: 13.5, color: Palette.inkMuted, lineHeight: 20, marginTop: 4 },
   senderRow: {
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(148,163,184,0.22)',
-    gap: 8,
+    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Palette.hairline,
+    gap: 9,
   },
-  senderName: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
-  senderMeta: { fontSize: 12, color: '#475569', marginTop: 2 },
+  senderRowFirst: { borderTopWidth: 0, paddingTop: 6 },
+  senderName: { fontSize: 14.5, fontWeight: '600', color: Palette.ink, letterSpacing: -0.15 },
+  senderMeta: { fontSize: 12.5, color: Palette.inkMuted, marginTop: 2, lineHeight: 17 },
   actionPills: { flexDirection: 'row', gap: 8 },
 });

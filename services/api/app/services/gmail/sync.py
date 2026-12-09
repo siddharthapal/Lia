@@ -217,10 +217,10 @@ async def sync_connection_messages(
     last_synced_at = connection.get("last_synced_at")
     new_history_id: str | None = None
 
-    # Load user's sender permission map keyed by lowercase email_address
+    # Load user's sender permission map keyed by lowercase email_address (scoped to this connection)
     perms_resp = (
         supabase_client.table("sender_permissions")
-        .select("status, senders!inner(id, email_address)")
+        .select("status, senders!inner(id, email_address, connection_id)")
         .eq("user_id", user_id)
         .execute()
     )
@@ -228,6 +228,8 @@ async def sync_connection_messages(
     approved_addresses: list[str] = []
     for row in perms_resp.data or []:
         sender_info = row.get("senders") or {}
+        if sender_info.get("connection_id") and sender_info.get("connection_id") != connection["id"]:
+            continue
         addr = (sender_info.get("email_address") or "").lower()
         if addr:
             permission_by_email[addr] = (row["status"], sender_info["id"])
@@ -311,7 +313,16 @@ async def sync_connection_messages(
             counts["already_seen"] += 1
             continue
 
-        meta = await gmail_api.fetch_message_metadata(access_token, msg_id)
+        meta = None
+        for attempt in range(2):
+            try:
+                meta = await gmail_api.fetch_message_metadata(access_token, msg_id)
+                break
+            except Exception:
+                if attempt == 0:
+                    await asyncio.sleep(0.4)
+        if not meta:
+            continue
         headers = _extract_headers(meta)
         from_email, from_name, _ = parse_sender_header(headers.get("from", ""))
         received_iso = _parse_email_date(headers.get("date"), meta.get("internalDate"))

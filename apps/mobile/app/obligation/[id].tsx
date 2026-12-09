@@ -1,9 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { GlassBackground, GlassCard, GlassPill } from '@/components/ui/Glass';
+import {
+  BackButton,
+  GlassBackground,
+  GlassCard,
+  GlassPill,
+  PrimaryButton,
+} from '@/components/ui/Glass';
+import { Palette, Radii, Spacing } from '@/constants/theme';
 import {
   fetchObligationDetail,
   formatDueLabel,
@@ -13,6 +21,12 @@ import {
   updateObligationStatus,
   type ObligationStatus,
 } from '@/lib/obligations';
+
+function titleCase(str: string) {
+  return str
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 export default function ObligationDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -56,73 +70,167 @@ export default function ObligationDetailScreen() {
   }
 
   const isDone = ob ? ['completed', 'paid', 'handled'].includes(ob.status) : false;
-  const doneStatus: ObligationStatus = ob?.type === 'bill' ? 'paid' : ob?.type === 'renewal' ? 'handled' : 'completed';
+  const doneStatus: ObligationStatus =
+    ob?.type === 'bill' ? 'paid' : ob?.type === 'renewal' ? 'handled' : 'completed';
 
   return (
     <GlassBackground>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 14, paddingBottom: 48 }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + 14, paddingBottom: 48 },
+        ]}
         showsVerticalScrollIndicator={false}>
         <View style={styles.topBar}>
-          <GlassPill label="← Back" onPress={() => router.back()} />
+          <BackButton onPress={() => router.back()} />
+          {ob ? (
+            <View
+              style={[
+                styles.statusBadge,
+                {
+                  backgroundColor: isDone
+                    ? Palette.sageSoft
+                    : ob.is_overdue
+                      ? Palette.crimsonSoft
+                      : Palette.surfaceMuted,
+                },
+              ]}>
+              <Text
+                style={[
+                  styles.statusBadgeText,
+                  {
+                    color: isDone
+                      ? Palette.sage
+                      : ob.is_overdue
+                        ? Palette.crimson
+                        : Palette.inkSecondary,
+                  },
+                ]}>
+                {titleCase(ob.status)}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {!ob ? (
           <Text style={styles.muted}>Loading...</Text>
         ) : (
           <>
-            <Text style={styles.kicker}>{ob.type.toUpperCase()} • {ob.category}</Text>
-            <Text style={styles.heading}>{ob.title}</Text>
+            <View style={styles.titleBlock}>
+              <Text style={styles.eyebrow}>
+                {titleCase(ob.type)} · {ob.category}
+              </Text>
+              <Text style={styles.heading}>{ob.title}</Text>
+              {ob.amount !== null ? (
+                <Text style={styles.heroAmount}>{formatMoney(ob.amount, ob.currency)}</Text>
+              ) : null}
+            </View>
 
-            <GlassCard accentColor={ob.is_overdue ? '#DC2626' : '#0284C7'}>
-              <Row label="Status" value={ob.status.replace('_', ' ').toUpperCase()} />
-              <Row label="Due" value={formatDueLabel(ob)} danger={ob.is_overdue} />
-              {ob.amount !== null ? <Row label="Amount" value={formatMoney(ob.amount, ob.currency)} /> : null}
+            {/* Primary Action First — Effortless 1-Tap Resolution */}
+            {!isDone ? (
+              <PrimaryButton
+                label={
+                  ob.type === 'bill'
+                    ? 'Mark as Paid'
+                    : ob.type === 'renewal'
+                      ? 'Mark as Handled'
+                      : 'Mark Complete'
+                }
+                onPress={() => changeStatus(doneStatus)}
+              />
+            ) : (
+              <PrimaryButton
+                label="Reopen Obligation"
+                variant="secondary"
+                onPress={() => changeStatus('pending')}
+              />
+            )}
+
+            {/* Receipt-Style Detail Card */}
+            <GlassCard>
+              <Row
+                label={ob.type === 'event' ? 'Date' : 'Due'}
+                value={formatDueLabel(ob)}
+                danger={ob.is_overdue && !isDone}
+                isFirst
+              />
               {ob.provider_name ? <Row label="Provider" value={ob.provider_name} /> : null}
-              {ob.start_at ? <Row label="Starts" value={new Date(ob.start_at).toLocaleString('en-CA')} /> : null}
-              <Row label="Priority" value={ob.priority} />
-              <Row label="Visibility" value={(ob.visibility ?? 'private').toUpperCase()} />
-              <Row label="Created by" value={ob.created_via === 'ai' ? 'LifeAdmin AI' : 'You'} />
+              {ob.start_at ? (
+                <Row label="Starts" value={new Date(ob.start_at).toLocaleString('en-CA')} />
+              ) : null}
+              <Row label="Priority" value={titleCase(ob.priority)} />
+              <Row label="Visibility" value={titleCase(ob.visibility ?? 'private')} />
+              <Row label="Source" value={ob.created_via === 'ai' ? 'LifeAdmin AI' : 'Manual'} />
               {ob.description ? <Text style={styles.desc}>{ob.description}</Text> : null}
             </GlassCard>
 
+            {/* Secondary Controls */}
             <GlassCard>
-              <Text style={styles.cardTitle}>Actions</Text>
+              <Text style={styles.cardTitle}>Manage</Text>
               <View style={styles.actionRow}>
-                {!isDone ? (
-                  <GlassPill
-                    label={ob.type === 'bill' ? 'Mark Paid' : ob.type === 'renewal' ? 'Mark Handled' : 'Mark Complete'}
-                    dotColor="#059669"
-                    onPress={() => changeStatus(doneStatus)}
-                  />
-                ) : (
-                  <GlassPill label="Undo (Mark Pending)" onPress={() => changeStatus('pending')} />
-                )}
                 <GlassPill
                   label={ob.visibility === 'shared' ? 'Make Private' : 'Share with Household'}
-                  dotColor="#7C3AED"
+                  dotColor={Palette.plum}
                   onPress={toggleShare}
                 />
-                {!isDone ? <GlassPill label="Dismiss" dotColor="#64748B" onPress={() => changeStatus('dismissed')} /> : null}
-                {!isDone ? <GlassPill label="Cancel" dotColor="#DC2626" onPress={() => changeStatus('cancelled')} /> : null}
+                {!isDone ? (
+                  <GlassPill
+                    label="Dismiss"
+                    dotColor={Palette.inkMuted}
+                    onPress={() => changeStatus('dismissed')}
+                  />
+                ) : null}
+                {!isDone ? (
+                  <GlassPill
+                    label="Cancel"
+                    dotColor={Palette.crimson}
+                    onPress={() => changeStatus('cancelled')}
+                  />
+                ) : null}
               </View>
             </GlassCard>
 
-            <GlassCard accentColor="#7C3AED">
-              <Text style={styles.cardTitle}>Source Emails</Text>
+            {/* Source Emails */}
+            <GlassCard>
+              <View style={styles.sectionHeader}>
+                <View style={[styles.iconBadge, { backgroundColor: Palette.indigoSoft }]}>
+                  <SymbolView
+                    name={{ ios: 'envelope.open.fill', android: 'mail', web: 'mail' }}
+                    tintColor={Palette.indigo}
+                    size={13}
+                  />
+                </View>
+                <Text style={styles.cardTitle}>Source Emails</Text>
+              </View>
               {(ob.sources ?? []).length === 0 ? (
-                <Text style={styles.muted}>Created manually — no source email.</Text>
+                <Text style={styles.muted}>Created manually — no linked email.</Text>
               ) : (
                 ob.sources!.map((s, i) => (
                   <Pressable
                     key={i}
-                    style={styles.sourceRow}
-                    onPress={() => s.email_messages?.gmail_permalink && Linking.openURL(s.email_messages.gmail_permalink)}>
-                    <Text style={styles.sourceSubject}>{s.email_messages?.subject || '(No subject)'}</Text>
-                    <Text style={styles.sourceMeta}>
-                      {s.email_messages?.from_name || s.email_messages?.from_address} • {s.relationship.replace('_', ' ')}
-                    </Text>
-                    <Text style={styles.sourceLink}>Open original email in Gmail ↗</Text>
+                    style={({ pressed }) => [
+                      styles.sourceRow,
+                      i === 0 && styles.sourceRowFirst,
+                      pressed && { opacity: 0.65 },
+                    ]}
+                    onPress={() =>
+                      s.email_messages?.gmail_permalink &&
+                      Linking.openURL(s.email_messages.gmail_permalink)
+                    }>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={styles.sourceSubject}>
+                        {s.email_messages?.subject || '(No subject)'}
+                      </Text>
+                      <Text style={styles.sourceMeta}>
+                        {s.email_messages?.from_name || s.email_messages?.from_address} ·{' '}
+                        {titleCase(s.relationship)}
+                      </Text>
+                    </View>
+                    <SymbolView
+                      name={{ ios: 'arrow.up.right', android: 'open_in_new', web: 'open_in_new' }}
+                      tintColor={Palette.inkMuted}
+                      size={13}
+                    />
                   </Pressable>
                 ))
               )}
@@ -134,29 +242,92 @@ export default function ObligationDetailScreen() {
   );
 }
 
-function Row({ label, value, danger }: { label: string; value: string; danger?: boolean }) {
+function Row({
+  label,
+  value,
+  danger,
+  isFirst = false,
+}: {
+  label: string;
+  value: string;
+  danger?: boolean;
+  isFirst?: boolean;
+}) {
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, isFirst && styles.rowFirst]}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, danger && { color: '#DC2626' }]}>{value}</Text>
+      <Text style={[styles.rowValue, danger && { color: Palette.crimson }]}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 18, gap: 14 },
-  topBar: { flexDirection: 'row' },
-  kicker: { fontSize: 11, fontWeight: '700', letterSpacing: 1.1, color: '#0284C7' },
-  heading: { fontSize: 24, fontWeight: '800', color: '#0F172A', letterSpacing: -0.4 },
-  muted: { fontSize: 14, color: '#64748B', paddingLeft: 6 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 7, paddingLeft: 6, gap: 12 },
-  rowLabel: { fontSize: 13, color: '#64748B', fontWeight: '600' },
-  rowValue: { fontSize: 14, color: '#0F172A', fontWeight: '700', flexShrink: 1, textAlign: 'right' },
-  desc: { fontSize: 13, color: '#475569', lineHeight: 19, paddingLeft: 6, marginTop: 6 },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A', paddingLeft: 6, marginBottom: 8 },
-  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 6 },
-  sourceRow: { paddingVertical: 8, paddingLeft: 6, gap: 2 },
-  sourceSubject: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
-  sourceMeta: { fontSize: 12, color: '#64748B' },
-  sourceLink: { fontSize: 12, color: '#0284C7', fontWeight: '700', marginTop: 2 },
+  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.sectionGap },
+  topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  statusBadge: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  statusBadgeText: { fontSize: 12, fontWeight: '700' },
+  titleBlock: { gap: 4, paddingTop: 2 },
+  eyebrow: { fontSize: 13, fontWeight: '600', color: Palette.inkMuted },
+  heading: { fontSize: 27, fontWeight: '700', color: Palette.ink, letterSpacing: -0.6 },
+  heroAmount: {
+    fontSize: 32,
+    fontWeight: '700',
+    color: Palette.ink,
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.8,
+    marginTop: 4,
+  },
+  muted: { fontSize: 14, color: Palette.inkMuted },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 11,
+    gap: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Palette.hairline,
+  },
+  rowFirst: { borderTopWidth: 0, paddingTop: 2 },
+  rowLabel: { fontSize: 13.5, color: Palette.inkMuted, fontWeight: '500' },
+  rowValue: {
+    fontSize: 14,
+    color: Palette.ink,
+    fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  desc: {
+    fontSize: 13.5,
+    color: Palette.inkSecondary,
+    lineHeight: 20,
+    marginTop: 10,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Palette.hairline,
+  },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 8 },
+  iconBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: Palette.ink, letterSpacing: -0.25 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  sourceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 11,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Palette.hairline,
+  },
+  sourceRowFirst: { borderTopWidth: 0, paddingTop: 4 },
+  sourceSubject: { fontSize: 14.5, fontWeight: '600', color: Palette.ink },
+  sourceMeta: { fontSize: 12.5, color: Palette.inkMuted },
 });

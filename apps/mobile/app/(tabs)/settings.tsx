@@ -1,21 +1,27 @@
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Pressable,
   ScrollView,
+  Share,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import type { Session } from '@supabase/supabase-js';
 
-import { GlassBackground, GlassCard, GlassPill } from '@/components/ui/Glass';
+import {
+  GlassBackground,
+  GlassCard,
+  GlassPill,
+  GlassSegment,
+  PrimaryButton,
+} from '@/components/ui/Glass';
+import { Palette, Radii, Spacing } from '@/constants/theme';
 import { apiRequest } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 
@@ -33,10 +39,24 @@ interface IncomingInvite {
   households?: { name?: string };
 }
 
+interface NotificationPrefs {
+  push_enabled: boolean;
+  in_app_enabled: boolean;
+  email_enabled: boolean;
+  default_reminders: string[];
+}
+
+const REMINDER_OPTIONS = [
+  { key: 'on_due_date', label: 'Due day' },
+  { key: '1d_before', label: '1d before' },
+  { key: '2d_before', label: '2d before' },
+  { key: '1w_before', label: '1w before' },
+] as const;
+
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const [session, setSession] = useState<Session | null>(null);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [authMode, setAuthMode] = useState<'Sign In' | 'Create Account'>('Sign In');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -45,6 +65,16 @@ export default function SettingsScreen() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [currentHousehold, setCurrentHousehold] = useState<HouseholdResponse | null>(null);
   const [incomingInvites, setIncomingInvites] = useState<IncomingInvite[]>([]);
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>({
+    push_enabled: true,
+    in_app_enabled: true,
+    email_enabled: false,
+    default_reminders: ['1d_before', 'on_due_date'],
+  });
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmEmail, setDeleteConfirmEmail] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -61,14 +91,77 @@ export default function SettingsScreen() {
 
   async function refreshHousehold() {
     try {
-      const [hh, inv] = await Promise.all([
+      const [hh, inv, me] = await Promise.all([
         apiRequest<HouseholdResponse>('/households/current'),
         apiRequest<{ invitations: IncomingInvite[] }>('/households/invitations/mine'),
+        apiRequest<{ notification_prefs?: NotificationPrefs }>('/me'),
       ]);
       setCurrentHousehold(hh);
       setIncomingInvites(inv.invitations ?? []);
+      if (me?.notification_prefs) {
+        setNotifPrefs((prev) => ({ ...prev, ...me.notification_prefs }));
+      }
     } catch {
-      // Backend may be offline during UI-only testing
+      // Backend may be offline
+    }
+  }
+
+  async function saveNotifPrefs(next: NotificationPrefs) {
+    setNotifPrefs(next);
+    try {
+      await apiRequest('/me', {
+        method: 'PATCH',
+        body: JSON.stringify({ notification_prefs: next }),
+      });
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : 'Could not save preferences');
+    }
+  }
+
+  function toggleReminderOffset(key: string) {
+    const exists = notifPrefs.default_reminders.includes(key);
+    const nextList = exists
+      ? notifPrefs.default_reminders.filter((k) => k !== key)
+      : [...notifPrefs.default_reminders, key];
+    saveNotifPrefs({ ...notifPrefs, default_reminders: nextList });
+  }
+
+  async function handleExportData() {
+    setExporting(true);
+    try {
+      const data = await apiRequest<Record<string, unknown>>('/privacy/export');
+      const json = JSON.stringify(data, null, 2);
+      await Share.share({
+        title: 'LifeAdmin PIPEDA Data Export',
+        message: json,
+      });
+    } catch (err) {
+      Alert.alert('Export Error', err instanceof Error ? err.message : 'Could not export data');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleDeleteAccount() {
+    if (!deleteConfirmEmail.trim()) {
+      Alert.alert('Confirmation Required', 'Please enter your account email to confirm deletion.');
+      return;
+    }
+    setDeleting(true);
+    try {
+      await apiRequest('/account', {
+        method: 'DELETE',
+        body: JSON.stringify({ confirm_email: deleteConfirmEmail.trim() }),
+      });
+      await supabase.auth.signOut();
+      setSession(null);
+      setShowDeleteConfirm(false);
+      setDeleteConfirmEmail('');
+      Alert.alert('Account Deleted', 'Your account, Gmail tokens, and data have been permanently deleted.');
+    } catch (err) {
+      Alert.alert('Deletion Error', err instanceof Error ? err.message : 'Could not delete account');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -118,7 +211,7 @@ export default function SettingsScreen() {
     }
 
     setLoading(true);
-    if (authMode === 'signup') {
+    if (authMode === 'Create Account') {
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -131,7 +224,6 @@ export default function SettingsScreen() {
       }
       setPassword('');
       if (!data.session) {
-        // Email confirmation is enabled in Supabase
         setPendingConfirmationEmail(email.trim());
       } else {
         setSession(data.session);
@@ -194,245 +286,374 @@ export default function SettingsScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 14, paddingBottom: 110 },
+          { paddingTop: insets.top + 16, paddingBottom: 112 },
         ]}
         showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
           <View>
-            <Text style={styles.kicker}>ACCOUNT & PRIVACY</Text>
+            <Text style={styles.eyebrow}>Account & Privacy</Text>
             <Text style={styles.heading}>Settings</Text>
           </View>
           <GlassPill
             label={session ? 'Signed In' : pendingConfirmationEmail ? 'Verify Email' : 'Guest'}
-            dotColor={session ? '#059669' : pendingConfirmationEmail ? '#D97706' : '#64748B'}
+            dotColor={
+              session ? Palette.sage : pendingConfirmationEmail ? Palette.ochre : Palette.inkFaint
+            }
           />
         </View>
 
-        {/* STATE 1: SIGNED IN */}
         {session ? (
           <>
-            <GlassCard accentColor="#059669">
+            <GlassCard>
               <View style={styles.profileRow}>
-                <LinearGradient colors={['#0284C7', '#4F46E5']} style={styles.avatar}>
+                <View style={styles.avatar}>
                   <Text style={styles.avatarText}>{initials}</Text>
-                </LinearGradient>
+                </View>
                 <View style={styles.profileInfo}>
-                  <Text style={styles.profileEmail}>{userEmail}</Text>
-                  <Text style={styles.profileMeta}>Canada (America/Toronto) • Free Plan</Text>
+                  <Text style={styles.profileEmail} numberOfLines={1}>
+                    {userEmail}
+                  </Text>
+                  <Text style={styles.profileMeta}>Canada · America/Toronto · Free Plan</Text>
                 </View>
               </View>
 
-              <Pressable style={styles.signOutBtn} onPress={handleSignOut}>
-                <Text style={styles.signOutText}>Sign Out</Text>
-              </Pressable>
+              <PrimaryButton
+                label="Sign Out"
+                variant="secondary"
+                onPress={handleSignOut}
+                style={{ marginTop: 14 }}
+              />
             </GlassCard>
 
-            <GlassCard accentColor="#0284C7">
-              <Text style={styles.cardTitle}>Gmail & Sender Controls</Text>
+            <GlassCard>
+              <View style={styles.sectionHeader}>
+                <View style={[styles.iconBadge, { backgroundColor: Palette.indigoSoft }]}>
+                  <SymbolView
+                    name={{ ios: 'envelope.fill', android: 'mail', web: 'mail' }}
+                    tintColor={Palette.indigo}
+                    size={13}
+                  />
+                </View>
+                <Text style={styles.cardTitle}>Gmail & Senders</Text>
+              </View>
               <Text style={styles.cardSub}>
-                Connect Gmail separately from sign-in and choose which senders LifeAdmin may read.
+                Connect Gmail accounts separately from sign-in and approve only the senders you want
+                LifeAdmin to read.
               </Text>
-              <Pressable
-                style={styles.primaryWrap}
-                onPress={() => router.push('/gmail-senders')}>
-                <LinearGradient
-                  colors={['#0284C7', '#4F46E5']}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.primaryBtn}>
-                  <Text style={styles.primaryText}>Manage Gmail & Senders</Text>
-                </LinearGradient>
-              </Pressable>
+              <PrimaryButton
+                label="Manage Gmail & Senders"
+                onPress={() => router.push('/gmail-senders')}
+              />
             </GlassCard>
 
-            <GlassCard accentColor="#7C3AED">
-              <Text style={styles.cardTitle}>Household</Text>
+            <GlassCard>
+              <View style={styles.sectionHeader}>
+                <View style={[styles.iconBadge, { backgroundColor: Palette.plumSoft }]}>
+                  <SymbolView
+                    name={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
+                    tintColor={Palette.plum}
+                    size={13}
+                  />
+                </View>
+                <Text style={styles.cardTitle}>Household</Text>
+              </View>
+
               {incomingInvites.map((inv) => (
-                <View key={inv.id} style={styles.hhBox}>
+                <View key={inv.id} style={styles.inviteBox}>
                   <Text style={styles.cardSub}>
-                    Invited to join <Text style={styles.boldEmail}>{inv.households?.name || 'a household'}</Text>
+                    Invited to join{' '}
+                    <Text style={styles.boldText}>{inv.households?.name || 'a household'}</Text>
                   </Text>
-                  <View style={styles.modeRow}>
+                  <View style={styles.pillRow}>
                     <GlassPill
                       label="Accept"
-                      dotColor="#059669"
+                      active
                       onPress={() => handleRespondInvite(inv.id, 'accept')}
                     />
                     <GlassPill
                       label="Decline"
-                      dotColor="#DC2626"
                       onPress={() => handleRespondInvite(inv.id, 'reject')}
                     />
                   </View>
                 </View>
               ))}
+
               {currentHousehold?.household ? (
-                <View style={styles.hhBox}>
+                <View style={styles.hhContent}>
                   <Text style={styles.hhName}>{currentHousehold.household.name}</Text>
                   <Text style={styles.cardSub}>
-                    Role: {currentHousehold.role?.toUpperCase()} • {currentHousehold.household.timezone} •{' '}
-                    {(currentHousehold.members ?? []).length} member(s)
+                    {currentHousehold.role} · {currentHousehold.household.timezone} ·{' '}
+                    {(currentHousehold.members ?? []).length} member
+                    {(currentHousehold.members ?? []).length === 1 ? '' : 's'}
                   </Text>
+
                   {(currentHousehold.members ?? []).map((m) => (
-                    <Text key={m.user_id} style={styles.listItem}>
-                      • {m.users?.email || m.user_id} ({m.role})
-                    </Text>
+                    <View key={m.user_id} style={styles.memberRow}>
+                      <View style={styles.memberAvatar}>
+                        <Text style={styles.memberAvatarText}>
+                          {(m.users?.email?.[0] ?? 'M').toUpperCase()}
+                        </Text>
+                      </View>
+                      <Text style={styles.memberEmail} numberOfLines={1}>
+                        {m.users?.email || m.user_id}
+                      </Text>
+                      <Text style={styles.memberRole}>{m.role}</Text>
+                    </View>
                   ))}
+
                   {currentHousehold.role === 'owner' ? (
-                    <View style={{ marginTop: 10 }}>
+                    <View style={styles.inviteForm}>
                       <TextInput
                         style={styles.input}
-                        placeholder="Invite partner by email..."
-                        placeholderTextColor="#94A3B8"
+                        placeholder="Invite partner by email"
+                        placeholderTextColor={Palette.inkFaint}
                         autoCapitalize="none"
                         keyboardType="email-address"
                         value={inviteEmail}
                         onChangeText={setInviteEmail}
                       />
-                      <Pressable
-                        style={styles.secondaryBtn}
+                      <PrimaryButton
+                        label="Send Household Invite"
+                        variant="secondary"
                         onPress={handleInviteMember}
-                        disabled={loading}>
-                        <Text style={styles.secondaryText}>Send Household Invite</Text>
-                      </Pressable>
+                        loading={loading}
+                      />
                       {(currentHousehold.invitations ?? []).map((inv) => (
-                        <Text key={inv.id} style={styles.listItem}>
-                          Pending invite: {inv.invited_email}
+                        <Text key={inv.id} style={styles.pendingInvite}>
+                          Pending invite · {inv.invited_email}
                         </Text>
                       ))}
                     </View>
                   ) : null}
                 </View>
               ) : (
-                <>
+                <View style={{ gap: 10 }}>
                   <Text style={styles.cardSub}>
-                    Create a household to coordinate shared bills and school events later.
+                    Create a household to share selected bills, renewals, and school events.
                   </Text>
                   <TextInput
                     style={styles.input}
                     placeholder="Household name (e.g., Pal Family)"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={Palette.inkFaint}
                     value={householdName}
                     onChangeText={setHouseholdName}
                   />
-                  <Pressable
-                    style={styles.primaryWrap}
+                  <PrimaryButton
+                    label="Create Household"
                     onPress={handleCreateHousehold}
-                    disabled={loading}>
-                    <LinearGradient
-                      colors={['#7C3AED', '#4F46E5']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={styles.primaryBtn}>
-                      <Text style={styles.primaryText}>
-                        {loading ? 'Creating...' : 'Create Household'}
-                      </Text>
-                    </LinearGradient>
-                  </Pressable>
-                </>
+                    loading={loading}
+                  />
+                </View>
               )}
             </GlassCard>
           </>
         ) : pendingConfirmationEmail ? (
-          /* STATE 2: AWAITING EMAIL CONFIRMATION */
-          <GlassCard accentColor="#D97706">
-            <View style={styles.confirmHeader}>
-              <SymbolView
-                name={{ ios: 'envelope.badge.fill', android: 'mail', web: 'mail' }}
-                tintColor="#D97706"
-                size={26}
-              />
+          <GlassCard>
+            <View style={styles.sectionHeader}>
+              <View style={[styles.iconBadge, { backgroundColor: Palette.ochreSoft }]}>
+                <SymbolView
+                  name={{ ios: 'envelope.badge.fill', android: 'mail', web: 'mail' }}
+                  tintColor={Palette.ochre}
+                  size={13}
+                />
+              </View>
               <Text style={styles.cardTitle}>Check Your Inbox</Text>
             </View>
             <Text style={styles.cardSub}>
               We sent a confirmation link to{' '}
-              <Text style={styles.boldEmail}>{pendingConfirmationEmail}</Text>. Tap the link in your
+              <Text style={styles.boldText}>{pendingConfirmationEmail}</Text>. Tap the link in your
               email, then sign in below.
             </Text>
-            <Pressable
-              style={styles.secondaryBtn}
+            <PrimaryButton
+              label="Back to Sign In"
+              variant="secondary"
               onPress={() => {
                 setPendingConfirmationEmail(null);
-                setAuthMode('signin');
-              }}>
-              <Text style={styles.secondaryText}>Back to Sign In</Text>
-            </Pressable>
+                setAuthMode('Sign In');
+              }}
+            />
           </GlassCard>
         ) : (
-          /* STATE 3: SIGNED OUT (CLEAN SIGN IN / SIGN UP FORM) */
-          <GlassCard accentColor="#0284C7">
-            <View style={styles.modeRow}>
-              <GlassPill
-                label="Sign In"
-                active={authMode === 'signin'}
-                onPress={() => setAuthMode('signin')}
-              />
-              <GlassPill
-                label="Create Account"
-                active={authMode === 'signup'}
-                onPress={() => setAuthMode('signup')}
+          <GlassCard>
+            <View style={{ marginBottom: 14 }}>
+              <GlassSegment
+                options={['Sign In', 'Create Account'] as const}
+                value={authMode}
+                onChange={setAuthMode}
               />
             </View>
 
             <Text style={styles.cardTitle}>
-              {authMode === 'signin' ? 'Welcome Back' : 'Create LifeAdmin Account'}
+              {authMode === 'Sign In' ? 'Welcome back' : 'Create your account'}
             </Text>
             <Text style={styles.cardSub}>
-              App authentication is separate from Gmail mailbox OAuth.
+              App sign-in is kept completely separate from Gmail mailbox access.
             </Text>
 
-            {authMode === 'signup' ? (
+            <View style={{ gap: 10 }}>
+              {authMode === 'Create Account' ? (
+                <TextInput
+                  style={styles.input}
+                  placeholder="Full name (optional)"
+                  placeholderTextColor={Palette.inkFaint}
+                  value={fullName}
+                  onChangeText={setFullName}
+                />
+              ) : null}
+
               <TextInput
                 style={styles.input}
-                placeholder="Full name (optional)"
-                placeholderTextColor="#94A3B8"
-                value={fullName}
-                onChangeText={setFullName}
+                placeholder="Email address"
+                placeholderTextColor={Palette.inkFaint}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                value={email}
+                onChangeText={setEmail}
               />
-            ) : null}
+              <TextInput
+                style={styles.input}
+                placeholder="Password (min 6 characters)"
+                placeholderTextColor={Palette.inkFaint}
+                secureTextEntry
+                value={password}
+                onChangeText={setPassword}
+              />
 
-            <TextInput
-              style={styles.input}
-              placeholder="Email address"
-              placeholderTextColor="#94A3B8"
-              autoCapitalize="none"
-              keyboardType="email-address"
-              value={email}
-              onChangeText={setEmail}
-            />
-            <TextInput
-              style={styles.input}
-              placeholder="Password (min 6 characters)"
-              placeholderTextColor="#94A3B8"
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-            />
-
-            <Pressable style={styles.primaryWrap} onPress={handleSubmitAuth} disabled={loading}>
-              <LinearGradient
-                colors={['#0284C7', '#4F46E5']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.primaryBtn}>
-                {loading ? (
-                  <ActivityIndicator color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.primaryText}>
-                    {authMode === 'signin' ? 'Sign In' : 'Create Account'}
-                  </Text>
-                )}
-              </LinearGradient>
-            </Pressable>
+              <PrimaryButton
+                label={authMode}
+                onPress={handleSubmitAuth}
+                loading={loading}
+                style={{ marginTop: 4 }}
+              />
+            </View>
           </GlassCard>
         )}
 
         <GlassCard>
-          <Text style={styles.cardTitle}>Privacy & Upcoming Modules</Text>
-          <Text style={styles.listItem}>• Explicit Gmail OAuth Connection (Sprint 2)</Text>
-          <Text style={styles.listItem}>• Metadata-Only Sender Discovery & Allowlist</Text>
-          <Text style={styles.listItem}>• Household Invitations & Explicit Sharing</Text>
-          <Text style={styles.listItem}>• PIPEDA Data Export & Account Deletion</Text>
+          <View style={styles.sectionHeader}>
+            <View style={[styles.iconBadge, { backgroundColor: Palette.ochreSoft }]}>
+              <SymbolView
+                name={{ ios: 'bell.badge.fill', android: 'notifications', web: 'notifications' }}
+                tintColor={Palette.ochre}
+                size={13}
+              />
+            </View>
+            <Text style={styles.cardTitle}>Reminders & Notifications</Text>
+          </View>
+          {session ? (
+            <View style={{ gap: 12 }}>
+              <View style={styles.toggleRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.toggleLabel}>In-App Reminders</Text>
+                  <Text style={styles.toggleSub}>Show upcoming deadlines in your Notifications feed</Text>
+                </View>
+                <Switch
+                  value={notifPrefs.in_app_enabled}
+                  onValueChange={(val) => saveNotifPrefs({ ...notifPrefs, in_app_enabled: val })}
+                  trackColor={{ false: Palette.surfaceMuted, true: Palette.primary }}
+                />
+              </View>
+              <View style={styles.toggleRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.toggleLabel}>Push Notifications</Text>
+                  <Text style={styles.toggleSub}>Receive mobile alerts for bills & events</Text>
+                </View>
+                <Switch
+                  value={notifPrefs.push_enabled}
+                  onValueChange={(val) => saveNotifPrefs({ ...notifPrefs, push_enabled: val })}
+                  trackColor={{ false: Palette.surfaceMuted, true: Palette.primary }}
+                />
+              </View>
+              <View style={{ gap: 8 }}>
+                <Text style={styles.toggleSub}>Remind me:</Text>
+                <View style={styles.pillWrap}>
+                  {REMINDER_OPTIONS.map((opt) => (
+                    <GlassPill
+                      key={opt.key}
+                      label={opt.label}
+                      active={notifPrefs.default_reminders.includes(opt.key)}
+                      onPress={() => toggleReminderOffset(opt.key)}
+                    />
+                  ))}
+                </View>
+              </View>
+              <PrimaryButton
+                label="View Notifications Feed"
+                variant="secondary"
+                onPress={() => router.push('/notifications')}
+              />
+            </View>
+          ) : (
+            <Text style={styles.cardSub}>Sign in to customize your reminder schedule.</Text>
+          )}
+        </GlassCard>
+
+        <GlassCard>
+          <View style={styles.sectionHeader}>
+            <View style={[styles.iconBadge, { backgroundColor: Palette.sageSoft }]}>
+              <SymbolView
+                name={{ ios: 'lock.shield.fill', android: 'security', web: 'security' }}
+                tintColor={Palette.sage}
+                size={13}
+              />
+            </View>
+            <Text style={styles.cardTitle}>Privacy & PIPEDA Controls</Text>
+          </View>
+          <Text style={styles.listItem}>• Metadata-only Gmail discovery until you approve a sender</Text>
+          <Text style={styles.listItem}>• Raw email bodies are processed in memory and never stored</Text>
+          <Text style={styles.listItem}>• Obligations stay private unless explicitly shared</Text>
+
+          {session ? (
+            <View style={styles.privacyActions}>
+              <PrimaryButton
+                label="Export My Data (JSON)"
+                variant="secondary"
+                onPress={handleExportData}
+                loading={exporting}
+              />
+              {!showDeleteConfirm ? (
+                <PrimaryButton
+                  label="Delete Account & All Data"
+                  variant="danger"
+                  onPress={() => setShowDeleteConfirm(true)}
+                />
+              ) : (
+                <View style={styles.deleteConfirmBox}>
+                  <Text style={styles.deleteWarn}>
+                    This permanently revokes Gmail access and deletes all obligations, senders, and
+                    account records. Type <Text style={styles.boldText}>{userEmail}</Text> to confirm:
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder={userEmail}
+                    placeholderTextColor={Palette.inkFaint}
+                    autoCapitalize="none"
+                    keyboardType="email-address"
+                    value={deleteConfirmEmail}
+                    onChangeText={setDeleteConfirmEmail}
+                  />
+                  <View style={styles.pillRow}>
+                    <PrimaryButton
+                      label="Cancel"
+                      variant="secondary"
+                      onPress={() => {
+                        setShowDeleteConfirm(false);
+                        setDeleteConfirmEmail('');
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                    <PrimaryButton
+                      label="Confirm Delete"
+                      variant="danger"
+                      onPress={handleDeleteAccount}
+                      loading={deleting}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+                </View>
+              )}
+            </View>
+          ) : null}
         </GlassCard>
       </ScrollView>
     </GlassBackground>
@@ -441,59 +662,91 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 18, gap: 14 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  kicker: { fontSize: 11, fontWeight: '700', letterSpacing: 1.2, color: '#0284C7' },
-  heading: { fontSize: 30, fontWeight: '800', color: '#0F172A', letterSpacing: -0.5 },
-  modeRow: { flexDirection: 'row', gap: 8, marginBottom: 14, paddingLeft: 6 },
-  cardTitle: { fontSize: 17, fontWeight: '700', color: '#0F172A', paddingLeft: 6, marginBottom: 4 },
-  cardSub: { fontSize: 13, color: '#475569', paddingLeft: 6, marginBottom: 12, lineHeight: 19 },
-  boldEmail: { fontWeight: '700', color: '#0F172A' },
-  confirmHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 6, marginBottom: 6 },
-  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 6 },
+  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.sectionGap },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
+  eyebrow: { fontSize: 13, fontWeight: '600', color: Palette.inkMuted, marginBottom: 2 },
+  heading: { fontSize: 32, fontWeight: '700', color: Palette.ink, letterSpacing: -0.8 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 8 },
+  iconBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: Palette.ink, letterSpacing: -0.25 },
+  cardSub: { fontSize: 13.5, color: Palette.inkMuted, lineHeight: 20, marginBottom: 14 },
+  boldText: { fontWeight: '700', color: Palette.ink },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
   avatar: {
     width: 46,
     height: 46,
     borderRadius: 23,
+    backgroundColor: Palette.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
-  profileInfo: { flex: 1 },
-  profileEmail: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
-  profileMeta: { fontSize: 12, color: '#475569', marginTop: 2 },
-  hhBox: { paddingLeft: 6 },
-  hhName: { fontSize: 18, fontWeight: '700', color: '#0F172A', marginBottom: 4 },
+  avatarText: { color: Palette.inkInverse, fontSize: 18, fontWeight: '700' },
+  profileInfo: { flex: 1, gap: 2 },
+  profileEmail: { fontSize: 15.5, fontWeight: '700', color: Palette.ink, letterSpacing: -0.2 },
+  profileMeta: { fontSize: 12.5, color: Palette.inkMuted },
+  inviteBox: { marginBottom: 12 },
+  pillRow: { flexDirection: 'row', gap: 8 },
+  hhContent: { gap: 4 },
+  hhName: { fontSize: 17, fontWeight: '700', color: Palette.ink, letterSpacing: -0.3 },
+  memberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: Palette.hairline,
+  },
+  memberAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberAvatarText: { fontSize: 12, fontWeight: '700', color: Palette.ink },
+  memberEmail: { flex: 1, fontSize: 13.5, fontWeight: '600', color: Palette.ink },
+  memberRole: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: Palette.inkMuted,
+    textTransform: 'capitalize',
+  },
+  inviteForm: { marginTop: 12, gap: 10 },
+  pendingInvite: { fontSize: 12.5, color: Palette.inkMuted, marginTop: 2 },
   input: {
     borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.35)',
-    backgroundColor: 'rgba(255, 255, 255, 0.78)',
-    borderRadius: 12,
+    borderColor: Palette.borderStrong,
+    backgroundColor: Palette.surfaceMuted,
+    borderRadius: Radii.md,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: 15,
-    color: '#0F172A',
-    marginBottom: 10,
+    fontSize: 14.5,
+    color: Palette.ink,
   },
-  primaryWrap: { borderRadius: 12, overflow: 'hidden', marginTop: 4 },
-  primaryBtn: { paddingVertical: 14, alignItems: 'center' },
-  primaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
-  secondaryBtn: {
-    backgroundColor: 'rgba(255, 255, 255, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.35)',
-    borderRadius: 12,
-    paddingVertical: 13,
+  listItem: { fontSize: 13.5, color: Palette.inkSecondary, lineHeight: 22 },
+  toggleRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 4,
   },
-  secondaryText: { color: '#0F172A', fontWeight: '600', fontSize: 15 },
-  signOutBtn: {
-    marginTop: 14,
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: 'rgba(220, 38, 38, 0.08)',
+  toggleLabel: { fontSize: 14.5, fontWeight: '600', color: Palette.ink },
+  toggleSub: { fontSize: 12.5, color: Palette.inkMuted, marginTop: 1 },
+  pillWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  privacyActions: { marginTop: 14, gap: 10 },
+  deleteConfirmBox: {
+    gap: 10,
+    padding: 12,
+    borderRadius: Radii.md,
+    backgroundColor: Palette.crimsonSoft,
   },
-  signOutText: { color: '#DC2626', fontWeight: '700', fontSize: 14 },
-  listItem: { fontSize: 14, color: '#334155', lineHeight: 22, paddingLeft: 6 },
+  deleteWarn: { fontSize: 12.5, color: Palette.crimson, lineHeight: 18 },
 });

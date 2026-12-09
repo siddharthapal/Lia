@@ -1,29 +1,34 @@
 import type { PropsWithChildren } from 'react';
-import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
-import { BlurView } from 'expo-blur';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { SymbolView } from 'expo-symbols';
+
+import { Palette, Radii, Shadow, Spacing } from '@/constants/theme';
 
 export function GlassBackground({ children }: PropsWithChildren) {
   return (
     <View style={styles.bgRoot}>
       <LinearGradient
-        colors={['#F0F7FF', '#EEF2FF', '#ECFDF5']}
+        colors={['#FAF9F6', '#F4F2EC', '#EFECE5']}
         start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+        end={{ x: 0.4, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      {/* Soft pastel ambient orbs for light frosted-glass refraction */}
+      {/* Whisper-soft warm champagne sheen — refined depth without neon noise */}
       <LinearGradient
-        colors={['rgba(56, 189, 248, 0.28)', 'rgba(56, 189, 248, 0)']}
-        style={[styles.orb, styles.orbTopLeft]}
+        colors={['rgba(214, 211, 204, 0.28)', 'rgba(214, 211, 204, 0)']}
+        style={[styles.sheen, styles.sheenTopRight]}
       />
       <LinearGradient
-        colors={['rgba(167, 139, 250, 0.24)', 'rgba(167, 139, 250, 0)']}
-        style={[styles.orb, styles.orbMidRight]}
-      />
-      <LinearGradient
-        colors={['rgba(52, 211, 153, 0.22)', 'rgba(52, 211, 153, 0)']}
-        style={[styles.orb, styles.orbBottomLeft]}
+        colors={['rgba(226, 232, 240, 0.22)', 'rgba(226, 232, 240, 0)']}
+        style={[styles.sheen, styles.sheenBottomLeft]}
       />
       {children}
     </View>
@@ -34,29 +39,17 @@ interface GlassCardProps extends PropsWithChildren {
   style?: ViewStyle;
   intensity?: number;
   accentColor?: string;
+  padded?: boolean;
 }
 
 export function GlassCard({
   children,
   style,
-  intensity = 55,
-  accentColor,
+  padded = true,
 }: GlassCardProps) {
   return (
-    <View style={[styles.cardOuter, style]}>
-      <BlurView intensity={intensity} tint="light" style={styles.cardBlur}>
-        <LinearGradient
-          colors={['rgba(255, 255, 255, 0.72)', 'rgba(255, 255, 255, 0.45)']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.cardOverlay}
-        >
-          {accentColor ? (
-            <View style={[styles.accentBar, { backgroundColor: accentColor }]} />
-          ) : null}
-          {children}
-        </LinearGradient>
-      </BlurView>
+    <View style={[styles.cardOuter, padded && styles.cardPadded, style]}>
+      {children}
     </View>
   );
 }
@@ -71,14 +64,23 @@ interface GlassPillProps {
 export function GlassPill({ label, active = false, dotColor, onPress }: GlassPillProps) {
   const content = (
     <View style={[styles.pill, active && styles.pillActive]}>
-      {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
+      {dotColor ? (
+        <View
+          style={[
+            styles.dot,
+            { backgroundColor: active ? '#FAFAF9' : dotColor },
+          ]}
+        />
+      ) : null}
       <Text style={[styles.pillText, active && styles.pillTextActive]}>{label}</Text>
     </View>
   );
 
   if (onPress) {
     return (
-      <Pressable onPress={onPress} style={({ pressed }) => pressed && { opacity: 0.75 }}>
+      <Pressable
+        onPress={onPress}
+        style={({ pressed }) => pressed && { opacity: 0.72, transform: [{ scale: 0.98 }] }}>
         {content}
       </Pressable>
     );
@@ -113,7 +115,7 @@ export function GlassSegment<T extends string>({
               style={[styles.segmentText, active && styles.segmentTextActive]}
               numberOfLines={1}>
               {opt}
-              {count && count > 0 ? ` (${count})` : ''}
+              {count && count > 0 ? ` · ${count}` : ''}
             </Text>
           </Pressable>
         );
@@ -122,118 +124,207 @@ export function GlassSegment<T extends string>({
   );
 }
 
+interface PrimaryButtonProps {
+  label: string;
+  onPress: () => void;
+  loading?: boolean;
+  disabled?: boolean;
+  variant?: 'primary' | 'secondary' | 'danger';
+  style?: ViewStyle;
+}
+
+export function PrimaryButton({
+  label,
+  onPress,
+  loading = false,
+  disabled = false,
+  variant = 'primary',
+  style,
+}: PrimaryButtonProps) {
+  const isDisabled = disabled || loading;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={isDisabled}
+      style={({ pressed }) => [
+        styles.btnBase,
+        variant === 'primary' && styles.btnPrimary,
+        variant === 'secondary' && styles.btnSecondary,
+        variant === 'danger' && styles.btnDanger,
+        isDisabled && { opacity: 0.5 },
+        pressed && !isDisabled && { opacity: 0.86, transform: [{ scale: 0.99 }] },
+        style,
+      ]}>
+      {loading ? (
+        <ActivityIndicator
+          size="small"
+          color={variant === 'primary' ? Palette.inkInverse : Palette.ink}
+        />
+      ) : (
+        <Text
+          style={[
+            styles.btnText,
+            variant === 'primary' && styles.btnTextPrimary,
+            variant === 'secondary' && styles.btnTextSecondary,
+            variant === 'danger' && styles.btnTextDanger,
+          ]}>
+          {label}
+        </Text>
+      )}
+    </Pressable>
+  );
+}
+
+export function BackButton({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={10}
+      style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.65 }]}>
+      <SymbolView
+        name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }}
+        tintColor={Palette.ink}
+        size={14}
+      />
+      <Text style={styles.backText}>Back</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   bgRoot: {
     flex: 1,
-    backgroundColor: '#F0F7FF',
+    backgroundColor: Palette.canvas,
   },
-  orb: {
+  sheen: {
     position: 'absolute',
     borderRadius: 999,
   },
-  orbTopLeft: {
-    width: 320,
-    height: 320,
-    top: -70,
-    left: -90,
+  sheenTopRight: {
+    width: 340,
+    height: 340,
+    top: -110,
+    right: -110,
   },
-  orbMidRight: {
-    width: 290,
-    height: 290,
-    top: 210,
-    right: -95,
-  },
-  orbBottomLeft: {
-    width: 280,
-    height: 280,
-    bottom: 50,
-    left: -70,
+  sheenBottomLeft: {
+    width: 300,
+    height: 300,
+    bottom: 20,
+    left: -100,
   },
   cardOuter: {
-    borderRadius: 22,
-    overflow: 'hidden',
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
-    shadowColor: '#64748B',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.12,
-    shadowRadius: 18,
-    elevation: 4,
+    borderColor: Palette.border,
+    ...Shadow.card,
   },
-  cardBlur: {
-    overflow: 'hidden',
-  },
-  cardOverlay: {
-    padding: 16,
-  },
-  accentBar: {
-    position: 'absolute',
-    left: 0,
-    top: 16,
-    bottom: 16,
-    width: 3.5,
-    borderTopRightRadius: 4,
-    borderBottomRightRadius: 4,
+  cardPadded: {
+    padding: Spacing.cardPad,
   },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.62)',
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.surfaceMuted,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.90)',
+    borderColor: Palette.border,
   },
   pillActive: {
-    backgroundColor: 'rgba(14, 165, 233, 0.16)',
-    borderColor: 'rgba(2, 132, 199, 0.45)',
+    backgroundColor: Palette.primary,
+    borderColor: Palette.primary,
   },
   dot: {
-    width: 7,
-    height: 7,
+    width: 6,
+    height: 6,
     borderRadius: 99,
   },
   pillText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
-    color: '#475569',
+    color: Palette.inkSecondary,
+    letterSpacing: -0.1,
   },
   pillTextActive: {
-    color: '#0369A1',
+    color: Palette.inkInverse,
   },
   segmentTrack: {
     flexDirection: 'row',
     padding: 4,
-    borderRadius: 14,
-    backgroundColor: 'rgba(148, 163, 184, 0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.75)',
+    borderRadius: Radii.md,
+    backgroundColor: 'rgba(24, 24, 27, 0.055)',
   },
   segmentItem: {
     flex: 1,
     paddingVertical: 8,
     paddingHorizontal: 6,
-    borderRadius: 10,
+    borderRadius: Radii.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   segmentItemActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    shadowColor: '#64748B',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    elevation: 2,
+    backgroundColor: Palette.surface,
+    ...Shadow.pill,
   },
   segmentText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
-    color: '#64748B',
+    color: Palette.inkMuted,
+    letterSpacing: -0.1,
   },
   segmentTextActive: {
-    color: '#0F172A',
+    color: Palette.ink,
     fontWeight: '700',
+  },
+  btnBase: {
+    borderRadius: Radii.md,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnPrimary: {
+    backgroundColor: Palette.primary,
+  },
+  btnSecondary: {
+    backgroundColor: Palette.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Palette.borderStrong,
+  },
+  btnDanger: {
+    backgroundColor: Palette.crimsonSoft,
+  },
+  btnText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    letterSpacing: -0.15,
+  },
+  btnTextPrimary: {
+    color: Palette.inkInverse,
+  },
+  btnTextSecondary: {
+    color: Palette.ink,
+  },
+  btnTextDanger: {
+    color: Palette.crimson,
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Palette.border,
+  },
+  backText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: Palette.ink,
   },
 });

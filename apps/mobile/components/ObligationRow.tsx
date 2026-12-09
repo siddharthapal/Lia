@@ -2,13 +2,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 
+import { Palette } from '@/constants/theme';
 import { formatDueLabel, formatMoney, type Obligation } from '@/lib/obligations';
 
-const TYPE_COLORS: Record<string, string> = {
-  bill: '#059669',
-  renewal: '#D97706',
-  task: '#7C3AED',
-  event: '#0284C7',
+const TYPE_ACCENTS: Record<string, { color: string; bg: string }> = {
+  bill: { color: Palette.sage, bg: Palette.sageSoft },
+  renewal: { color: Palette.ochre, bg: Palette.ochreSoft },
+  task: { color: Palette.plum, bg: Palette.plumSoft },
+  event: { color: Palette.indigo, bg: Palette.indigoSoft },
 };
 
 interface Props {
@@ -16,10 +17,16 @@ interface Props {
   onPrimaryAction?: (ob: Obligation) => void;
   primaryLabel?: string;
   showActions?: boolean;
+  isFirst?: boolean;
 }
 
-export function ObligationRow({ obligation: ob, onPrimaryAction, showActions = true }: Props) {
-  const color = TYPE_COLORS[ob.type] ?? '#64748B';
+export function ObligationRow({
+  obligation: ob,
+  onPrimaryAction,
+  showActions = true,
+  isFirst = false,
+}: Props) {
+  const accent = TYPE_ACCENTS[ob.type] ?? { color: Palette.inkMuted, bg: Palette.surfaceMuted };
   const isDone = ['completed', 'paid', 'handled'].includes(ob.status);
 
   const subtitleParts: string[] = [];
@@ -29,8 +36,12 @@ export function ObligationRow({ obligation: ob, onPrimaryAction, showActions = t
   return (
     <Pressable
       onPress={() => router.push(`/obligation/${ob.id}`)}
-      style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}>
-      {/* Left: 1-tap completion circle */}
+      style={({ pressed }) => [
+        styles.row,
+        isFirst && styles.rowFirst,
+        pressed && { opacity: 0.65 },
+      ]}>
+      {/* Left: Tactile 1-tap completion circle */}
       {showActions && onPrimaryAction ? (
         <Pressable
           hitSlop={10}
@@ -40,41 +51,52 @@ export function ObligationRow({ obligation: ob, onPrimaryAction, showActions = t
           }}
           style={[
             styles.checkCircle,
-            { borderColor: isDone ? '#059669' : color },
+            { borderColor: isDone ? Palette.sage : ob.is_overdue ? Palette.crimson : accent.color },
             isDone && styles.checkCircleDone,
           ]}>
           {isDone ? (
             <SymbolView
               name={{ ios: 'checkmark', android: 'check', web: 'check' }}
               tintColor="#FFFFFF"
-              size={12}
+              size={11}
             />
           ) : null}
         </Pressable>
       ) : (
-        <View style={[styles.typeDot, { backgroundColor: color }]} />
+        <View style={[styles.typeDot, { backgroundColor: accent.color }]} />
       )}
 
-      {/* Center: Crisp 2-line title + subtitle */}
+      {/* Center: Clean editorial 2-line hierarchy */}
       <View style={styles.center}>
         <Text style={[styles.title, isDone && styles.titleDone]} numberOfLines={1}>
           {ob.title}
         </Text>
-        <Text
-          style={[styles.subtitle, ob.is_overdue && !isDone && styles.subtitleOverdue]}
-          numberOfLines={1}>
-          {subtitleParts.join(' • ')}
-        </Text>
+        <View style={styles.subRow}>
+          {ob.visibility === 'shared' ? (
+            <View style={styles.sharedBadge}>
+              <Text style={styles.sharedBadgeText}>Shared</Text>
+            </View>
+          ) : null}
+          <Text
+            style={[styles.subtitle, ob.is_overdue && !isDone && styles.subtitleOverdue]}
+            numberOfLines={1}>
+            {subtitleParts.join(' · ')}
+          </Text>
+        </View>
       </View>
 
-      {/* Right: Tabular amount + chevron */}
+      {/* Right: Tabular amount + crisp SF chevron */}
       <View style={styles.right}>
         {ob.amount !== null && ob.amount !== undefined ? (
-          <Text style={[styles.amount, { color: isDone ? '#64748B' : '#0F172A' }]}>
+          <Text style={[styles.amount, isDone && styles.amountDone]}>
             {formatMoney(ob.amount, ob.currency)}
           </Text>
         ) : null}
-        <Text style={styles.chevron}>›</Text>
+        <SymbolView
+          name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+          tintColor={Palette.inkFaint}
+          size={12}
+        />
       </View>
     </Pressable>
   );
@@ -84,64 +106,87 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
+    gap: 13,
+    paddingVertical: 13,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(148, 163, 184, 0.28)',
+    borderTopColor: Palette.hairline,
+  },
+  rowFirst: {
+    borderTopWidth: 0,
+    paddingTop: 6,
   },
   checkCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.75,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.6)',
+    backgroundColor: 'transparent',
   },
   checkCircleDone: {
-    backgroundColor: '#059669',
-    borderColor: '#059669',
+    backgroundColor: Palette.sage,
+    borderColor: Palette.sage,
   },
   typeDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     marginHorizontal: 7,
   },
   center: {
     flex: 1,
-    gap: 2,
+    gap: 3,
   },
   title: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#0F172A',
+    color: Palette.ink,
+    letterSpacing: -0.2,
   },
   titleDone: {
     textDecorationLine: 'line-through',
-    color: '#64748B',
+    color: Palette.inkMuted,
+  },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sharedBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    backgroundColor: Palette.plumSoft,
+  },
+  sharedBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Palette.plum,
   },
   subtitle: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: 12.5,
+    color: Palette.inkMuted,
+    flexShrink: 1,
   },
   subtitleOverdue: {
-    color: '#DC2626',
+    color: Palette.crimson,
     fontWeight: '600',
   },
   right: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   amount: {
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '700',
+    color: Palette.ink,
     fontVariant: ['tabular-nums'],
+    letterSpacing: -0.2,
   },
-  chevron: {
-    fontSize: 18,
-    color: '#94A3B8',
-    fontWeight: '500',
+  amountDone: {
+    color: Palette.inkMuted,
+    fontWeight: '600',
   },
 });

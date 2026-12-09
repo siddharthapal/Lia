@@ -103,11 +103,20 @@ export function formatMoney(amount: number | null | undefined, currency = 'CAD')
   return new Intl.NumberFormat('en-CA', { style: 'currency', currency }).format(amount);
 }
 
-export function formatDueLabel(ob: Pick<Obligation, 'due_date' | 'days_until_due' | 'is_overdue'>): string {
+export function formatDueLabel(
+  ob: Pick<Obligation, 'due_date' | 'days_until_due' | 'is_overdue'> & { type?: ObligationType }
+): string {
   if (!ob.due_date) return 'No due date';
   const d = ob.days_until_due;
   if (d === null) return ob.due_date;
+  if (ob.type === 'event') {
+    if (d < 0) return `Ended ${Math.abs(d)} day${Math.abs(d) === 1 ? '' : 's'} ago (${ob.due_date})`;
+    if (d === 0) return 'Today';
+    if (d === 1) return 'Tomorrow';
+    return `In ${d} days (${ob.due_date})`;
+  }
   if (ob.is_overdue) return `Overdue by ${Math.abs(d)} day${Math.abs(d) === 1 ? '' : 's'}`;
+  if (d < 0) return `${ob.due_date}`;
   if (d === 0) return 'Due today';
   if (d === 1) return 'Due tomorrow';
   return `Due in ${d} days (${ob.due_date})`;

@@ -31,8 +31,9 @@ Rules:
    - "complete": payment confirmation, receipt, "you made a payment", or completed obligation (NEVER classify a receipt/payment confirmation as "new")
    - "duplicate": reminder/re-confirmation of an already scheduled item
    - "info_only": useful notice with no required deadline/action
-   - "none": promotional, spam, or irrelevant email
+   - "none": promotional, spam, marketing upsells, credit card promotional rate/balance-transfer/pre-approval offers, optional webinars, or irrelevant emails (MUST return `extractions: []`)
 8. Never invent dates, amounts, or references not present in the email.
+9. Only extract REAL household responsibilities (bills owed, renewals, scheduled appointments, required school/government/return actions). Optional bank/retailer promotional offers (e.g. "activate 4.99% promotional interest rate") are NEVER obligations.
 
 Required JSON schema:
 {{

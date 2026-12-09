@@ -3,49 +3,49 @@ import { Tabs } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { StyleSheet } from 'react-native';
 
+import { Palette, Shadow } from '@/constants/theme';
+
 export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: '#0284C7',
-        tabBarInactiveTintColor: '#64748B',
+        tabBarActiveTintColor: Palette.ink,
+        tabBarInactiveTintColor: Palette.inkFaint,
         tabBarStyle: {
           position: 'absolute',
-          left: 16,
-          right: 16,
-          bottom: 18,
-          height: 66,
+          left: 20,
+          right: 20,
+          bottom: 20,
+          height: 64,
           paddingBottom: 8,
           paddingTop: 8,
-          borderRadius: 28,
+          borderRadius: 32,
           borderTopWidth: 0,
           borderWidth: 1,
-          borderColor: 'rgba(255, 255, 255, 0.90)',
-          backgroundColor: 'rgba(255, 255, 255, 0.68)',
+          borderColor: 'rgba(24, 24, 27, 0.08)',
+          backgroundColor: 'rgba(255, 255, 255, 0.86)',
           overflow: 'hidden',
-          shadowColor: '#64748B',
-          shadowOffset: { width: 0, height: 10 },
-          shadowOpacity: 0.16,
-          shadowRadius: 20,
+          ...Shadow.floatingBar,
         },
         tabBarBackground: () => (
-          <BlurView intensity={70} tint="light" style={StyleSheet.absoluteFill} />
+          <BlurView intensity={80} tint="light" style={StyleSheet.absoluteFill} />
         ),
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10.5,
           fontWeight: '600',
+          letterSpacing: -0.1,
         },
       }}>
       <Tabs.Screen
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ color }) => (
+          tabBarIcon: ({ color, focused }) => (
             <SymbolView
-              name={{ ios: 'house.fill', android: 'home', web: 'home' }}
+              name={{ ios: focused ? 'house.fill' : 'house', android: 'home', web: 'home' }}
               tintColor={color}
-              size={22}
+              size={21}
             />
           ),
         }}
@@ -58,7 +58,7 @@ export default function TabLayout() {
             <SymbolView
               name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }}
               tintColor={color}
-              size={22}
+              size={21}
             />
           ),
         }}
@@ -67,11 +67,15 @@ export default function TabLayout() {
         name="tasks"
         options={{
           title: 'Tasks',
-          tabBarIcon: ({ color }) => (
+          tabBarIcon: ({ color, focused }) => (
             <SymbolView
-              name={{ ios: 'checkmark.circle.fill', android: 'check_circle', web: 'check_circle' }}
+              name={{
+                ios: focused ? 'checkmark.circle.fill' : 'checkmark.circle',
+                android: 'check_circle',
+                web: 'check_circle',
+              }}
               tintColor={color}
-              size={22}
+              size={21}
             />
           ),
         }}
@@ -80,11 +84,15 @@ export default function TabLayout() {
         name="bills"
         options={{
           title: 'Bills',
-          tabBarIcon: ({ color }) => (
+          tabBarIcon: ({ color, focused }) => (
             <SymbolView
-              name={{ ios: 'dollarsign.circle.fill', android: 'receipt_long', web: 'receipt_long' }}
+              name={{
+                ios: focused ? 'creditcard.fill' : 'creditcard',
+                android: 'receipt_long',
+                web: 'receipt_long',
+              }}
               tintColor={color}
-              size={22}
+              size={21}
             />
           ),
         }}
@@ -93,11 +101,15 @@ export default function TabLayout() {
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ color }) => (
+          tabBarIcon: ({ color, focused }) => (
             <SymbolView
-              name={{ ios: 'gearshape.fill', android: 'settings', web: 'settings' }}
+              name={{
+                ios: focused ? 'slider.horizontal.3' : 'slider.horizontal.3',
+                android: 'settings',
+                web: 'settings',
+              }}
               tintColor={color}
-              size={22}
+              size={21}
             />
           ),
         }}

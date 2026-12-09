@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ObligationRow } from '@/components/ObligationRow';
 import { SyncStatusBanner } from '@/components/SyncStatusBanner';
 import { GlassBackground, GlassCard, GlassSegment } from '@/components/ui/Glass';
+import { Palette, Radii, Spacing } from '@/constants/theme';
 import {
   fetchObligations,
   formatMoney,
@@ -62,26 +63,48 @@ export default function BillsScreen() {
     <GlassBackground>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 14, paddingBottom: 110 }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: insets.top + 16, paddingBottom: 112 },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
+            tintColor={Palette.ink}
             refreshing={refreshing}
             onRefresh={() => queryClient.invalidateQueries({ queryKey: ['obligations'] })}
           />
         }>
-        <Text style={styles.kicker}>PAYMENTS & RENEWALS</Text>
-        <Text style={styles.heading}>Bills & Renewals</Text>
+        <View>
+          <Text style={styles.eyebrow}>Payments & Renewals</Text>
+          <Text style={styles.heading}>Bills</Text>
+        </View>
 
         <SyncStatusBanner />
 
-        <GlassCard accentColor={overdueCount > 0 ? '#DC2626' : '#059669'}>
-          <Text style={styles.heroLabel}>DUE THIS MONTH (CAD)</Text>
+        {/* Editorial Hero Card */}
+        <GlassCard>
+          <View style={styles.heroTopRow}>
+            <Text style={styles.heroLabel}>DUE THIS MONTH · CAD</Text>
+            <View
+              style={[
+                styles.heroBadge,
+                { backgroundColor: overdueCount > 0 ? Palette.crimsonSoft : Palette.sageSoft },
+              ]}>
+              <Text
+                style={[
+                  styles.heroBadgeText,
+                  { color: overdueCount > 0 ? Palette.crimson : Palette.sage },
+                ]}>
+                {overdueCount > 0
+                  ? `${overdueCount} overdue`
+                  : 'On track'}
+              </Text>
+            </View>
+          </View>
           <Text style={styles.heroAmount}>{formatMoney(summary?.due_this_month_cad ?? 0)}</Text>
           <Text style={styles.heroSub}>
-            {overdueCount > 0
-              ? `${overdueCount} overdue bill${overdueCount === 1 ? '' : 's'} need attention`
-              : 'Tracked from approved email notices — no bank credentials required.'}
+            Tracked privately from approved email notices — no bank logins required.
           </Text>
         </GlassCard>
 
@@ -93,18 +116,21 @@ export default function BillsScreen() {
         />
 
         <GlassCard>
-          <Text style={styles.cardTitle}>
-            {view} ({filtered.length})
-          </Text>
+          <View style={styles.listHeader}>
+            <Text style={styles.cardTitle}>{view}</Text>
+            <Text style={styles.countBadge}>{filtered.length}</Text>
+          </View>
           {filtered.length === 0 ? (
             <Text style={styles.emptyText}>
-              Nothing here. Approve billers in Settings → Gmail & Senders, then tap Scan Approved Emails.
+              Nothing here yet. Approve billers in Settings → Gmail & Senders to track them
+              automatically.
             </Text>
           ) : (
-            filtered.map((ob) => (
+            filtered.map((ob, idx) => (
               <ObligationRow
                 key={ob.id}
                 obligation={ob}
+                isFirst={idx === 0}
                 onPrimaryAction={handlePrimary}
                 primaryLabel={ob.type === 'renewal' ? 'Mark Handled' : 'Mark Paid'}
               />
@@ -118,13 +144,41 @@ export default function BillsScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 18, gap: 14 },
-  kicker: { fontSize: 11, fontWeight: '700', letterSpacing: 1.2, color: '#059669' },
-  heading: { fontSize: 30, fontWeight: '800', color: '#0F172A', letterSpacing: -0.5 },
-  heroLabel: { fontSize: 11, fontWeight: '700', letterSpacing: 1, color: '#64748B', paddingLeft: 6 },
-  heroAmount: { fontSize: 34, fontWeight: '800', color: '#059669', paddingLeft: 6, marginVertical: 4 },
-  heroSub: { fontSize: 13, color: '#475569', paddingLeft: 6, lineHeight: 18 },
-  filterRow: { flexDirection: 'row', gap: 8 },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A', marginBottom: 4, paddingLeft: 6 },
-  emptyText: { fontSize: 14, color: '#475569', lineHeight: 20, paddingLeft: 6 },
+  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.sectionGap },
+  eyebrow: { fontSize: 13, fontWeight: '600', color: Palette.inkMuted, marginBottom: 2 },
+  heading: { fontSize: 32, fontWeight: '700', color: Palette.ink, letterSpacing: -0.8 },
+  heroTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  heroLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.9,
+    color: Palette.inkMuted,
+  },
+  heroBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 3.5,
+    borderRadius: Radii.pill,
+  },
+  heroBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  heroAmount: {
+    fontSize: 38,
+    fontWeight: '700',
+    color: Palette.ink,
+    letterSpacing: -1.2,
+    fontVariant: ['tabular-nums'],
+    marginVertical: 6,
+  },
+  heroSub: { fontSize: 13, color: Palette.inkMuted, lineHeight: 19 },
+  listHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  cardTitle: { fontSize: 16, fontWeight: '700', color: Palette.ink, letterSpacing: -0.25 },
+  countBadge: { fontSize: 13, fontWeight: '700', color: Palette.inkMuted, fontVariant: ['tabular-nums'] },
+  emptyText: { fontSize: 14, color: Palette.inkMuted, lineHeight: 21 },
 });

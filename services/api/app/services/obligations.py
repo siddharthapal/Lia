@@ -60,21 +60,30 @@ def is_valid_transition(current_status: str, new_status: str, ob_type: str) -> b
 
 
 def compute_effective_priority(obligation: dict[str, Any], is_overdue: bool, days_due: int | None) -> str:
-    """Escalate priority dynamically when an active obligation is overdue or due within 48 hours."""
+    """
+    Escalate priority dynamically for real overdue/urgent obligations:
+    - Overdue bills or medium/high obligations (>=3d late) -> urgent
+    - Due within 48 hours (non-low) -> high
+    - Low-priority optional tasks NEVER escalate to urgent (stay low).
+    """
     stored = (obligation.get("priority") or "medium").lower()
     if obligation.get("status") not in ACTIVE_STATUSES:
         return stored
+
+    ob_type = obligation.get("type")
+    if ob_type == "task" and stored == "low":
+        return "low"
 
     rank = {"low": 0, "medium": 1, "high": 2, "urgent": 3}
     current_rank = rank.get(stored, 1)
 
     if is_overdue:
         days_late = abs(days_due) if days_due is not None else 1
-        target = 3 if days_late >= 3 or obligation.get("type") == "bill" else 2
+        target = 3 if (ob_type == "bill" or days_late >= 3) else 2
         current_rank = max(current_rank, target)
-    elif days_due is not None and days_due <= 2:
+    elif days_due is not None and 0 <= days_due <= 2:
         current_rank = max(current_rank, 2)
-    elif obligation.get("type") == "bill":
+    elif ob_type == "bill":
         current_rank = max(current_rank, 1)
 
     inv = {v: k for k, v in rank.items()}

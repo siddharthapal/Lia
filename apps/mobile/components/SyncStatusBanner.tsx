@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { Palette, Radii } from '@/constants/theme';
 import { apiRequest } from '@/lib/api';
 
 interface QueueStatus {
@@ -25,7 +26,6 @@ export function SyncStatusBanner() {
   const pending = queueQuery.data?.pending_total ?? 0;
 
   useEffect(() => {
-    // Whenever background items finish (pending count drops), auto-refresh live views
     if (prevPendingRef.current > 0 && pending < prevPendingRef.current) {
       queryClient.invalidateQueries({ queryKey: ['obligations'] });
       queryClient.invalidateQueries({ queryKey: ['calendar'] });
@@ -38,9 +38,9 @@ export function SyncStatusBanner() {
 
   return (
     <View style={styles.banner}>
-      <ActivityIndicator size="small" color="#0284C7" />
+      <ActivityIndicator size="small" color={Palette.ink} />
       <Text style={styles.text}>
-        Updating from your inbox ({pending} left) — refreshes automatically
+        Syncing inbox ({pending} remaining) · updates automatically
       </Text>
     </View>
   );
@@ -53,15 +53,16 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 14,
-    backgroundColor: 'rgba(14, 165, 233, 0.12)',
+    borderRadius: Radii.md,
+    backgroundColor: Palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: 'rgba(2, 132, 199, 0.28)',
+    borderColor: Palette.borderStrong,
   },
   text: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
-    color: '#0369A1',
+    color: Palette.inkSecondary,
+    letterSpacing: -0.1,
   },
 });
