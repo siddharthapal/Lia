@@ -4,8 +4,15 @@ import { SymbolView } from 'expo-symbols';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BackButton, GlassBackground, GlassCard, GlassPill } from '@/components/ui/Glass';
-import { Palette, Spacing } from '@/constants/theme';
+import {
+  BackButton,
+  GlassBackground,
+  GlassCard,
+  GlassPill,
+  LuminousCard,
+  PrimaryButton,
+} from '@/components/ui/Glass';
+import { Fonts, Palette, Spacing } from '@/constants/theme';
 import { apiRequest } from '@/lib/api';
 
 interface NotificationItem {
@@ -86,7 +93,7 @@ export default function NotificationsScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            tintColor={Palette.ink}
+            tintColor={Palette.onBackground}
             refreshing={notifQuery.isRefetching}
             onRefresh={() => queryClient.invalidateQueries({ queryKey: ['notifications'] })}
           />
@@ -94,7 +101,7 @@ export default function NotificationsScreen() {
         <View style={styles.topBar}>
           <BackButton onPress={() => router.back()} />
           {unreadCount > 0 ? (
-            <GlassPill label="Mark All Read" onPress={handleMarkAllRead} />
+            <GlassPill label="Mark All Read" tone="ice" onPress={handleMarkAllRead} />
           ) : null}
         </View>
 
@@ -106,11 +113,11 @@ export default function NotificationsScreen() {
         <GlassCard>
           {items.length === 0 ? (
             <View style={styles.emptyBox}>
-              <View style={[styles.iconBadge, { backgroundColor: Palette.sageSoft }]}>
+              <View style={styles.emptyIconCircle}>
                 <SymbolView
-                  name={{ ios: 'bell.slash', android: 'notifications_off', web: 'notifications_off' }}
-                  tintColor={Palette.sage}
-                  size={16}
+                  name={{ ios: 'bell.slash.fill', android: 'notifications_off', web: 'notifications_off' }}
+                  tintColor={Palette.onSecondary}
+                  size={24}
                 />
               </View>
               <Text style={styles.emptyTitle}>All quiet for now</Text>
@@ -118,53 +125,62 @@ export default function NotificationsScreen() {
                 Upcoming bill due dates, appointments, and overdue reminders will appear here
                 automatically based on your schedule preferences.
               </Text>
+              <PrimaryButton
+                label="Configure alert timing"
+                onPress={() => router.push('/(tabs)/settings')}
+                style={{ marginTop: 6, paddingHorizontal: 24 }}
+              />
             </View>
           ) : (
-            items.map((item, idx) => {
-              const unread = !item.read_at;
-              const isOverdue = item.type === 'overdue_task' || item.body.startsWith('Overdue');
-              return (
-                <Pressable
-                  key={item.id}
-                  onPress={() => handleOpen(item)}
-                  style={({ pressed }) => [
-                    styles.row,
-                    idx === 0 && styles.rowFirst,
-                    pressed && { opacity: 0.65 },
-                  ]}>
-                  <View
-                    style={[
-                      styles.dot,
-                      {
-                        backgroundColor: !unread
-                          ? 'transparent'
-                          : isOverdue
-                            ? Palette.crimson
-                            : Palette.ink,
-                      },
-                    ]}
-                  />
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={[styles.title, !unread && styles.titleRead]} numberOfLines={1}>
-                      {item.title}
-                    </Text>
-                    <Text style={styles.body} numberOfLines={2}>
-                      {item.body}
-                    </Text>
-                    {item.sent_at ? (
-                      <Text style={styles.time}>{formatSentAt(item.sent_at)}</Text>
-                    ) : null}
-                  </View>
-                  {item.obligation_id ? (
-                    <SymbolView
-                      name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
-                      tintColor={Palette.inkFaint}
-                      size={12}
-                    />
-                  ) : null}
-                </Pressable>
-              );
-            })
+            <View style={{ gap: 10 }}>
+              {items.map((item) => {
+                const unread = !item.read_at;
+                const isOverdue = item.type === 'overdue_task' || item.body.startsWith('Overdue');
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => handleOpen(item)}
+                    style={({ pressed }) => pressed && { opacity: 0.82 }}>
+                    <LuminousCard
+                      tone={isOverdue ? 'error' : 'ice'}
+                      style={[styles.row, !unread && { opacity: 0.78 }]}>
+                      <View
+                        style={[
+                          styles.dot,
+                          {
+                            backgroundColor: !unread
+                              ? 'transparent'
+                              : isOverdue
+                                ? Palette.error
+                                : Palette.secondary,
+                          },
+                        ]}
+                      />
+                      <View style={{ flex: 1, gap: 3 }}>
+                        <Text style={styles.title} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                        <Text
+                          style={[styles.body, isOverdue && { color: Palette.error }]}
+                          numberOfLines={2}>
+                          {item.body}
+                        </Text>
+                        {item.sent_at ? (
+                          <Text style={styles.time}>{formatSentAt(item.sent_at)}</Text>
+                        ) : null}
+                      </View>
+                      {item.obligation_id ? (
+                        <SymbolView
+                          name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+                          tintColor={isOverdue ? Palette.error : Palette.secondary}
+                          size={13}
+                        />
+                      ) : null}
+                    </LuminousCard>
+                  </Pressable>
+                );
+              })}
+            </View>
           )}
         </GlassCard>
       </ScrollView>
@@ -174,33 +190,47 @@ export default function NotificationsScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.sectionGap },
+  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.lg },
   topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  eyebrow: { fontSize: 13, fontWeight: '600', color: Palette.inkMuted, marginBottom: 2 },
-  heading: { fontSize: 30, fontWeight: '700', color: Palette.ink, letterSpacing: -0.7 },
-  emptyBox: { alignItems: 'center', paddingVertical: 18, gap: 8 },
-  iconBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  eyebrow: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.secondaryContainer,
+  },
+  heading: {
+    fontFamily: Fonts.display,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.3,
+    color: Palette.onBackground,
+    marginTop: 2,
+  },
+  emptyBox: { alignItems: 'center', paddingVertical: 16, gap: 10 },
+  emptyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: Palette.secondary,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
   },
-  emptyTitle: { fontSize: 16, fontWeight: '700', color: Palette.ink },
-  emptyText: { fontSize: 13.5, color: Palette.inkMuted, textAlign: 'center', lineHeight: 20 },
+  emptyTitle: { fontFamily: Fonts.title, fontSize: 18, color: Palette.onBackground },
+  emptyText: {
+    fontFamily: Fonts.body,
+    fontSize: 14,
+    color: Palette.secondaryContainer,
+    textAlign: 'center',
+    lineHeight: 20,
+    maxWidth: 300,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
-    paddingVertical: 13,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Palette.hairline,
+    gap: 10,
   },
-  rowFirst: { borderTopWidth: 0, paddingTop: 4 },
-  dot: { width: 7, height: 7, borderRadius: 4 },
-  title: { fontSize: 15, fontWeight: '700', color: Palette.ink, letterSpacing: -0.2 },
-  titleRead: { fontWeight: '600', color: Palette.inkSecondary },
-  body: { fontSize: 13, color: Palette.inkMuted, lineHeight: 18 },
-  time: { fontSize: 11.5, color: Palette.inkFaint, marginTop: 1 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  title: { fontFamily: Fonts.bodySemiBold, fontSize: 15, color: Palette.onSurface },
+  body: { fontFamily: Fonts.body, fontSize: 13, color: Palette.onSecondaryContainer, lineHeight: 18 },
+  time: { fontFamily: Fonts.body, fontSize: 11.5, color: Palette.outline, marginTop: 1 },
 });

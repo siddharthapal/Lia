@@ -1,16 +1,19 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  FadeInDown,
+  FadeOut,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 
-import { Palette } from '@/constants/theme';
+import { Fonts, Palette, Radii, Shadow } from '@/constants/theme';
+import { hapticSuccess } from '@/lib/haptics';
 import { formatDueLabel, formatMoney, type Obligation } from '@/lib/obligations';
-
-const TYPE_ACCENTS: Record<string, { color: string; bg: string }> = {
-  bill: { color: Palette.sage, bg: Palette.sageSoft },
-  renewal: { color: Palette.ochre, bg: Palette.ochreSoft },
-  task: { color: Palette.plum, bg: Palette.plumSoft },
-  event: { color: Palette.indigo, bg: Palette.indigoSoft },
-};
 
 interface Props {
   obligation: Obligation;
@@ -20,133 +23,175 @@ interface Props {
   isFirst?: boolean;
 }
 
+const SPRING_ROW = { damping: 18, stiffness: 360, mass: 0.6 };
+
 export function ObligationRow({
   obligation: ob,
   onPrimaryAction,
   showActions = true,
-  isFirst = false,
 }: Props) {
-  const accent = TYPE_ACCENTS[ob.type] ?? { color: Palette.inkMuted, bg: Palette.surfaceMuted };
   const isDone = ['completed', 'paid', 'handled'].includes(ob.status);
+  const isOverdue = ob.is_overdue && !isDone;
+  const scale = useSharedValue(1);
+
+  const pressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   const subtitleParts: string[] = [];
   if (ob.provider_name) subtitleParts.push(ob.provider_name);
   subtitleParts.push(formatDueLabel(ob));
 
+  const accentColor = isOverdue ? Palette.error : Palette.secondary;
+  const gradientColors: [string, string] = isOverdue
+    ? [Palette.surfaceLowest95, Palette.luminousErrorEnd]
+    : [Palette.surfaceLowest95, Palette.luminousIceEnd];
+
   return (
-    <Pressable
-      onPress={() => router.push(`/obligation/${ob.id}`)}
-      style={({ pressed }) => [
-        styles.row,
-        isFirst && styles.rowFirst,
-        pressed && { opacity: 0.65 },
-      ]}>
-      {/* Left: Tactile 1-tap completion circle */}
-      {showActions && onPrimaryAction ? (
-        <Pressable
-          hitSlop={10}
-          onPress={(e) => {
-            e.stopPropagation();
-            if (!isDone) onPrimaryAction(ob);
-          }}
+    <Animated.View
+      entering={FadeInDown.duration(220)}
+      exiting={FadeOut.duration(160)}
+      layout={LinearTransition.springify().damping(20).stiffness(210)}
+      style={[styles.outer, pressStyle, isDone && { opacity: 0.78 }]}>
+      <Pressable
+        onPress={() => router.push(`/obligation/${ob.id}`)}
+        onPressIn={() => {
+          scale.value = withSpring(0.98, SPRING_ROW);
+        }}
+        onPressOut={() => {
+          scale.value = withSpring(1, SPRING_ROW);
+        }}>
+        <LinearGradient
+          colors={gradientColors}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
           style={[
-            styles.checkCircle,
-            { borderColor: isDone ? Palette.sage : ob.is_overdue ? Palette.crimson : accent.color },
-            isDone && styles.checkCircleDone,
+            styles.row,
+            { borderColor: isOverdue ? Palette.luminousErrorBorder : Palette.luminousBorder },
           ]}>
-          {isDone ? (
-            <SymbolView
-              name={{ ios: 'checkmark', android: 'check', web: 'check' }}
-              tintColor="#FFFFFF"
-              size={11}
-            />
-          ) : null}
-        </Pressable>
-      ) : (
-        <View style={[styles.typeDot, { backgroundColor: accent.color }]} />
-      )}
+          {/* Left: 44x44 tap target around 24x24 completion circle */}
+          {showActions && onPrimaryAction ? (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                if (!isDone) {
+                  hapticSuccess();
+                  onPrimaryAction(ob);
+                }
+              }}
+              style={styles.checkHitArea}>
+              <View
+                style={[
+                  styles.checkCircle,
+                  { borderColor: isDone ? Palette.secondary : accentColor },
+                  isDone && styles.checkCircleDone,
+                ]}>
+                {isDone ? (
+                  <SymbolView
+                    name={{ ios: 'checkmark', android: 'check', web: 'check' }}
+                    tintColor={Palette.onSecondary}
+                    size={12}
+                  />
+                ) : null}
+              </View>
+            </Pressable>
+          ) : (
+            <View style={[styles.typeDot, { backgroundColor: accentColor }]} />
+          )}
 
-      {/* Center: Clean editorial 2-line hierarchy */}
-      <View style={styles.center}>
-        <Text style={[styles.title, isDone && styles.titleDone]} numberOfLines={1}>
-          {ob.title}
-        </Text>
-        <View style={styles.subRow}>
-          {ob.visibility === 'shared' ? (
-            <View style={styles.sharedBadge}>
-              <Text style={styles.sharedBadgeText}>Shared</Text>
+          {/* Center: Crisp Instrument Sans title & metadata */}
+          <View style={styles.center}>
+            <Text style={[styles.title, isDone && styles.titleDone]} numberOfLines={2}>
+              {ob.title}
+            </Text>
+            <View style={styles.subRow}>
+              {ob.visibility === 'shared' ? (
+                <View style={styles.sharedBadge}>
+                  <Text style={styles.sharedBadgeText}>Shared</Text>
+                </View>
+              ) : null}
+              <Text
+                style={[styles.subtitle, isOverdue && styles.subtitleOverdue]}
+                numberOfLines={1}>
+                {subtitleParts.join(' · ')}
+              </Text>
             </View>
-          ) : null}
-          <Text
-            style={[styles.subtitle, ob.is_overdue && !isDone && styles.subtitleOverdue]}
-            numberOfLines={1}>
-            {subtitleParts.join(' · ')}
-          </Text>
-        </View>
-      </View>
+          </View>
 
-      {/* Right: Tabular amount + crisp SF chevron */}
-      <View style={styles.right}>
-        {ob.amount !== null && ob.amount !== undefined ? (
-          <Text style={[styles.amount, isDone && styles.amountDone]}>
-            {formatMoney(ob.amount, ob.currency)}
-          </Text>
-        ) : null}
-        <SymbolView
-          name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
-          tintColor={Palette.inkFaint}
-          size={12}
-        />
-      </View>
-    </Pressable>
+          {/* Right: Rounded white tabular amount pill + chevron */}
+          <View style={styles.right}>
+            {ob.amount !== null && ob.amount !== undefined ? (
+              <View style={styles.amountPill}>
+                <Text style={[styles.amount, isDone && styles.amountDone]}>
+                  {formatMoney(ob.amount, ob.currency)}
+                </Text>
+              </View>
+            ) : null}
+            <SymbolView
+              name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+              tintColor={accentColor}
+              size={13}
+            />
+          </View>
+        </LinearGradient>
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
+  outer: {
+    marginBottom: 8,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 13,
-    paddingVertical: 13,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Palette.hairline,
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    ...Shadow.innerCard,
   },
-  rowFirst: {
-    borderTopWidth: 0,
-    paddingTop: 6,
-  },
-  checkCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 1.75,
+  checkHitArea: {
+    width: 36,
+    height: 40,
+    marginLeft: -6,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'transparent',
+  },
+  checkCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.surfaceLowest90,
   },
   checkCircleDone: {
-    backgroundColor: Palette.sage,
-    borderColor: Palette.sage,
+    backgroundColor: Palette.secondary,
+    borderColor: Palette.secondary,
   },
   typeDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    marginHorizontal: 7,
+    marginHorizontal: 4,
   },
   center: {
     flex: 1,
-    gap: 3,
+    gap: 2,
   },
   title: {
+    fontFamily: Fonts.bodySemiBold,
     fontSize: 15,
-    fontWeight: '600',
-    color: Palette.ink,
-    letterSpacing: -0.2,
+    lineHeight: 20,
+    color: Palette.onSurface,
   },
   titleDone: {
     textDecorationLine: 'line-through',
-    color: Palette.inkMuted,
+    color: Palette.onSurfaceVariant,
   },
   subRow: {
     flexDirection: 'row',
@@ -155,38 +200,46 @@ const styles = StyleSheet.create({
   },
   sharedBadge: {
     paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 6,
-    backgroundColor: Palette.plumSoft,
+    paddingVertical: 1,
+    borderRadius: 99,
+    backgroundColor: Palette.secondary,
   },
   sharedBadgeText: {
+    fontFamily: Fonts.bodySemiBold,
     fontSize: 10,
-    fontWeight: '700',
-    color: Palette.plum,
+    color: Palette.onSecondary,
   },
   subtitle: {
-    fontSize: 12.5,
-    color: Palette.inkMuted,
+    fontFamily: Fonts.body,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Palette.onSecondaryContainer,
     flexShrink: 1,
+    fontVariant: ['tabular-nums'],
   },
   subtitleOverdue: {
-    color: Palette.crimson,
-    fontWeight: '600',
+    color: Palette.error,
+    fontFamily: Fonts.bodyMedium,
   },
   right: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+  },
+  amountPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.surfaceLowest90,
+    ...Shadow.innerCard,
   },
   amount: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    color: Palette.ink,
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 14,
+    color: Palette.onSurface,
     fontVariant: ['tabular-nums'],
-    letterSpacing: -0.2,
   },
   amountDone: {
-    color: Palette.inkMuted,
-    fontWeight: '600',
+    color: Palette.onSurfaceVariant,
   },
 });

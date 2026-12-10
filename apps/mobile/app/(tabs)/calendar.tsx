@@ -6,8 +6,13 @@ import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SyncStatusBanner } from '@/components/SyncStatusBanner';
-import { GlassBackground, GlassCard, GlassPill } from '@/components/ui/Glass';
-import { Palette, Radii, Spacing } from '@/constants/theme';
+import {
+  GlassBackground,
+  GlassCard,
+  LuminousCard,
+  QuickAddButton,
+} from '@/components/ui/Glass';
+import { Fonts, Palette, Radii, Spacing } from '@/constants/theme';
 import { fetchCalendarItems, formatMoney, type CalendarItem } from '@/lib/obligations';
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -40,7 +45,6 @@ export default function CalendarScreen() {
   const todayIso = isoDate(now.getFullYear(), now.getMonth(), now.getDate());
   const [selectedIso, setSelectedIso] = useState(todayIso);
 
-  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const firstWeekday = new Date(year, month, 1).getDay();
   const start = isoDate(year, month, 1);
@@ -61,18 +65,22 @@ export default function CalendarScreen() {
     return map;
   }, [calendarQuery.data]);
 
+  const next7DaysCount = useMemo(() => {
+    const todayMs = new Date(todayIso).getTime();
+    const limitMs = todayMs + 7 * 86_400_000;
+    return (calendarQuery.data?.items ?? []).filter((it) => {
+      if (!it.date) return false;
+      const t = new Date(it.date).getTime();
+      return t >= todayMs && t <= limitMs;
+    }).length;
+  }, [calendarQuery.data, todayIso]);
+
   const selectedItems = itemsByDate[selectedIso] ?? [];
 
   function shiftMonth(delta: number) {
     const d = new Date(year, month + delta, 1);
     setYear(d.getFullYear());
     setMonth(d.getMonth());
-  }
-
-  function jumpToToday() {
-    setYear(now.getFullYear());
-    setMonth(now.getMonth());
-    setSelectedIso(todayIso);
   }
 
   const cells: (number | null)[] = [
@@ -94,9 +102,7 @@ export default function CalendarScreen() {
             <Text style={styles.eyebrow}>Schedule</Text>
             <Text style={styles.heading}>Calendar</Text>
           </View>
-          {!isCurrentMonth || selectedIso !== todayIso ? (
-            <GlassPill label="Today" onPress={jumpToToday} />
-          ) : null}
+          <QuickAddButton onPress={() => router.push('/quick-add?type=event')} />
         </View>
 
         <SyncStatusBanner />
@@ -105,12 +111,12 @@ export default function CalendarScreen() {
           <View style={styles.monthHeader}>
             <Pressable
               onPress={() => shiftMonth(-1)}
-              hitSlop={10}
-              style={({ pressed }) => [styles.navBtn, pressed && { opacity: 0.6 }]}>
+              hitSlop={8}
+              style={({ pressed }) => [styles.navBtn, pressed && { opacity: 0.7 }]}>
               <SymbolView
                 name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }}
-                tintColor={Palette.ink}
-                size={14}
+                tintColor={Palette.onBackground}
+                size={16}
               />
             </Pressable>
             <Text style={styles.monthTitle}>
@@ -118,12 +124,12 @@ export default function CalendarScreen() {
             </Text>
             <Pressable
               onPress={() => shiftMonth(1)}
-              hitSlop={10}
-              style={({ pressed }) => [styles.navBtn, pressed && { opacity: 0.6 }]}>
+              hitSlop={8}
+              style={({ pressed }) => [styles.navBtn, pressed && { opacity: 0.7 }]}>
               <SymbolView
                 name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
-                tintColor={Palette.ink}
-                size={14}
+                tintColor={Palette.onBackground}
+                size={16}
               />
             </Pressable>
           </View>
@@ -145,38 +151,39 @@ export default function CalendarScreen() {
               const isToday = iso === todayIso;
               const hasOverdue = dayItems.some((i) => i.is_overdue);
               const hasEvent = dayItems.some((i) => i.kind === 'event');
-              const hasDeadline = dayItems.some((i) => i.kind === 'deadline');
-              const hasProjected = dayItems.some((i) => i.kind === 'projected');
+              const hasDeadline = dayItems.some((i) => i.kind === 'deadline' || i.kind === 'projected');
+
+              let tintStyle = null;
+              let dotColor: string | null = null;
+              if (hasOverdue) {
+                tintStyle = styles.dayTintOverdue;
+                dotColor = Palette.errorContainer;
+              } else if (hasDeadline) {
+                tintStyle = styles.dayTintBill;
+                dotColor = Palette.meshSand;
+              } else if (hasEvent) {
+                tintStyle = styles.dayTintEvent;
+                dotColor = Palette.secondaryContainer;
+              }
+
               return (
                 <Pressable key={iso} style={styles.dayCell} onPress={() => setSelectedIso(iso)}>
                   <View
                     style={[
                       styles.dayBubble,
+                      tintStyle,
                       isToday && !isSelected && styles.dayBubbleToday,
                       isSelected && styles.dayBubbleSelected,
                     ]}>
                     <Text
                       style={[
                         styles.dayText,
-                        isToday && !isSelected && styles.dayTextToday,
+                        hasOverdue && !isSelected && { color: Palette.errorContainer },
                         isSelected && styles.dayTextSelected,
                       ]}>
                       {day}
                     </Text>
-                  </View>
-                  <View style={styles.dotRow}>
-                    {hasEvent ? <View style={[styles.dot, { backgroundColor: Palette.indigo }]} /> : null}
-                    {hasDeadline ? (
-                      <View
-                        style={[
-                          styles.dot,
-                          { backgroundColor: hasOverdue ? Palette.crimson : Palette.ochre },
-                        ]}
-                      />
-                    ) : null}
-                    {hasProjected ? (
-                      <View style={[styles.dot, { backgroundColor: Palette.plum }]} />
-                    ) : null}
+                    {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
                   </View>
                 </Pressable>
               );
@@ -185,75 +192,83 @@ export default function CalendarScreen() {
 
           <View style={styles.legendRow}>
             <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: Palette.indigo }]} />
+              <View style={[styles.legendDot, { backgroundColor: Palette.secondaryContainer }]} />
               <Text style={styles.legendText}>Event</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: Palette.ochre }]} />
+              <View style={[styles.legendDot, { backgroundColor: Palette.meshSand }]} />
               <Text style={styles.legendText}>Bill / Due</Text>
             </View>
             <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: Palette.plum }]} />
-              <Text style={styles.legendText}>Est. Future</Text>
+              <View style={[styles.legendDot, { backgroundColor: Palette.errorContainer }]} />
+              <Text style={styles.legendText}>Overdue</Text>
             </View>
           </View>
         </GlassCard>
 
+        {/* Selected Day & Next 7 Days Glass Card */}
         <GlassCard>
           <View style={styles.agendaHeader}>
             <Text style={styles.cardTitle}>{formatAgendaHeading(selectedIso)}</Text>
-            <Text style={styles.agendaCount}>
-              {selectedItems.length === 0
-                ? 'Clear'
-                : `${selectedItems.length} item${selectedItems.length === 1 ? '' : 's'}`}
-            </Text>
+            <View style={styles.iceCountPill}>
+              <Text style={styles.iceCountText}>
+                Next 7d · {next7DaysCount} item{next7DaysCount === 1 ? '' : 's'}
+              </Text>
+            </View>
           </View>
+
           {selectedItems.length === 0 ? (
-            <Text style={styles.emptyText}>No events or deadlines scheduled for this day.</Text>
+            <LuminousCard tone="ice" style={{ opacity: 0.85 }}>
+              <Text style={styles.agendaTitle}>No items scheduled</Text>
+              <Text style={styles.agendaMeta}>Tap + above to add a bill, task, or event</Text>
+            </LuminousCard>
           ) : (
-            selectedItems.map((it, idx) => (
-              <Pressable
-                key={`${it.id}-${it.date}-${idx}`}
-                style={({ pressed }) => [
-                  styles.agendaRow,
-                  idx === 0 && styles.agendaRowFirst,
-                  pressed && { opacity: 0.65 },
-                ]}
-                onPress={() => router.push(`/obligation/${it.id}`)}>
-                <View
-                  style={[
-                    styles.agendaDot,
-                    {
-                      backgroundColor: it.is_overdue
-                        ? Palette.crimson
-                        : it.kind === 'projected'
-                          ? Palette.plum
-                          : it.kind === 'event'
-                            ? Palette.indigo
-                            : Palette.ochre,
-                    },
-                  ]}
-                />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={styles.agendaTitle} numberOfLines={1}>
-                    {it.title}
-                  </Text>
-                  <Text style={styles.agendaMeta}>
-                    {it.is_projected ? 'Projected recurring' : `${it.type} · ${it.status}`}
-                  </Text>
-                </View>
-                {it.amount !== null ? (
-                  <Text style={styles.agendaAmount}>
-                    {formatMoney(it.amount, it.currency ?? 'CAD')}
-                  </Text>
-                ) : null}
-                <SymbolView
-                  name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
-                  tintColor={Palette.inkFaint}
-                  size={12}
-                />
-              </Pressable>
-            ))
+            <View style={{ gap: 8 }}>
+              {selectedItems.map((it, idx) => (
+                <Pressable
+                  key={`${it.id}-${it.date}-${idx}`}
+                  onPress={() => router.push(`/obligation/${it.id}`)}
+                  style={({ pressed }) => pressed && { opacity: 0.82 }}>
+                  <LuminousCard tone={it.is_overdue ? 'error' : 'ice'} style={styles.agendaRow}>
+                    <View
+                      style={[
+                        styles.agendaIconBadge,
+                        { backgroundColor: it.is_overdue ? Palette.error : Palette.secondary },
+                      ]}>
+                      <SymbolView
+                        name={{
+                          ios: it.kind === 'event' ? 'calendar' : 'creditcard.fill',
+                          android: it.kind === 'event' ? 'event' : 'receipt_long',
+                          web: it.kind === 'event' ? 'event' : 'receipt_long',
+                        }}
+                        tintColor={Palette.onSecondary}
+                        size={14}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.agendaTitle} numberOfLines={1}>
+                        {it.title}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.agendaMeta,
+                          it.is_overdue && { color: Palette.error },
+                        ]}>
+                        {it.is_projected ? 'Projected recurring' : `${it.type} · ${it.status}`}
+                        {it.amount !== null
+                          ? ` · ${formatMoney(it.amount, it.currency ?? 'CAD')}`
+                          : ''}
+                      </Text>
+                    </View>
+                    <SymbolView
+                      name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
+                      tintColor={it.is_overdue ? Palette.error : Palette.secondary}
+                      size={13}
+                    />
+                  </LuminousCard>
+                </Pressable>
+              ))}
+            </View>
           )}
         </GlassCard>
       </ScrollView>
@@ -263,22 +278,35 @@ export default function CalendarScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.sectionGap },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
-  eyebrow: { fontSize: 13, fontWeight: '600', color: Palette.inkMuted, marginBottom: 2 },
-  heading: { fontSize: 32, fontWeight: '700', color: Palette.ink, letterSpacing: -0.8 },
+  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.lg },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  eyebrow: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.secondaryContainer,
+  },
+  heading: {
+    fontFamily: Fonts.display,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.3,
+    color: Palette.onBackground,
+    marginTop: 2,
+  },
   monthHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
-  monthTitle: { fontSize: 17, fontWeight: '700', color: Palette.ink, letterSpacing: -0.3 },
+  monthTitle: { fontFamily: Fonts.title, fontSize: 17, color: Palette.onBackground },
   navBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: Palette.surfaceMuted,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Palette.glassControl,
+    borderWidth: 1,
+    borderColor: Palette.glassBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -286,57 +314,112 @@ const styles = StyleSheet.create({
   weekLabel: {
     width: '14.28%',
     textAlign: 'center',
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: Palette.inkFaint,
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.secondaryContainer,
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },
-  dayCell: { width: '14.28%', height: 46, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 2 },
-  dayBubble: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  dayBubbleToday: { borderWidth: 1.5, borderColor: Palette.ink },
-  dayBubbleSelected: { backgroundColor: Palette.primary },
-  dayText: { fontSize: 14, fontWeight: '600', color: Palette.ink, fontVariant: ['tabular-nums'] },
-  dayTextToday: { fontWeight: '700' },
-  dayTextSelected: { color: Palette.inkInverse },
-  dotRow: { flexDirection: 'row', gap: 3, marginTop: 3, height: 6 },
-  dot: { width: 4.5, height: 4.5, borderRadius: 3 },
+  dayCell: {
+    width: '14.28%',
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayBubble: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  dayTintEvent: {
+    backgroundColor: 'rgba(29, 78, 216, 0.30)',
+  },
+  dayTintBill: {
+    backgroundColor: 'rgba(251, 146, 60, 0.25)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 146, 60, 0.45)',
+  },
+  dayTintOverdue: {
+    backgroundColor: 'rgba(159, 18, 57, 0.38)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 228, 230, 0.50)',
+  },
+  dayBubbleToday: {
+    borderWidth: 1.5,
+    borderColor: Palette.surfaceLowest,
+  },
+  dayBubbleSelected: {
+    backgroundColor: Palette.secondary,
+    borderWidth: 1.5,
+    borderColor: Palette.surfaceLowest,
+  },
+  dayText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 14,
+    color: Palette.onBackground,
+    fontVariant: ['tabular-nums'],
+  },
+  dayTextSelected: { color: Palette.onSecondary },
+  dot: { width: 5, height: 5, borderRadius: 3 },
   legendRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 16,
+    gap: 18,
     marginTop: 12,
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Palette.hairline,
+    borderTopColor: Palette.glassBorderSubtle,
   },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  legendDot: { width: 6, height: 6, borderRadius: 3 },
-  legendText: { fontSize: 11.5, fontWeight: '600', color: Palette.inkMuted },
+  legendDot: { width: 7, height: 7, borderRadius: 4 },
+  legendText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.secondaryContainer,
+  },
   agendaHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 12,
   },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: Palette.ink, letterSpacing: -0.25 },
-  agendaCount: { fontSize: 12.5, fontWeight: '600', color: Palette.inkMuted },
-  emptyText: { fontSize: 14, color: Palette.inkMuted, lineHeight: 20 },
+  cardTitle: { fontFamily: Fonts.title, fontSize: 17, color: Palette.onBackground },
+  iceCountPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.secondaryContainer,
+  },
+  iceCountText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.onSecondaryContainer,
+    fontVariant: ['tabular-nums'],
+  },
   agendaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Palette.hairline,
+    gap: 10,
   },
-  agendaRowFirst: { borderTopWidth: 0, paddingTop: 4 },
-  agendaDot: { width: 8, height: 8, borderRadius: 4 },
-  agendaTitle: { fontSize: 15, fontWeight: '600', color: Palette.ink, letterSpacing: -0.2 },
-  agendaMeta: { fontSize: 12.5, color: Palette.inkMuted, textTransform: 'capitalize' },
-  agendaAmount: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Palette.ink,
-    fontVariant: ['tabular-nums'],
+  agendaIconBadge: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  agendaTitle: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 15,
+    color: Palette.onSurface,
+  },
+  agendaMeta: {
+    fontFamily: Fonts.body,
+    fontSize: 13,
+    color: Palette.onSecondaryContainer,
+    marginTop: 2,
+    textTransform: 'capitalize',
   },
 });

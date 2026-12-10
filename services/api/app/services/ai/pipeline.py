@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date, datetime, timezone
+import re
 from typing import Any
 
 from app.core.progress import set_progress
@@ -7,6 +8,36 @@ from app.services.ai.extractor import GEMINI_MODEL, extract_from_email_with_gemi
 from app.services.ai.parser import extract_clean_body_from_gmail_payload
 from app.services.ai.validator import validate_and_score_extraction
 from app.services.gmail import client as gmail_client
+
+_VENDOR_STOPWORDS = {
+    "the", "for", "from", "your", "with", "into", "bill", "bills", "monthly",
+    "payment", "payments", "statement", "invoice", "utility", "utilities",
+    "wireless", "internet", "account", "accounts", "auto", "autopay", "pay",
+    "paid", "received", "confirmed", "confirmation", "processed", "thank",
+    "you", "canada", "inc", "ltd", "corp", "communications", "services",
+    "service", "online", "banking", "credit", "card", "electricity", "hydro",
+    "energy", "water", "sewer", "transfer", "etransfer", "sent", "due", "new",
+}
+_KEEP_SHORT_VENDORS = {"nb", "td", "rbc", "bmo", "cibc", "hsbc", "bell", "fido"}
+_PAYMENT_CONFIRM_PHRASES = (
+    "payment received",
+    "payment confirmed",
+    "payment confirmation",
+    "thank you for your payment",
+    "payment processed",
+    "bill payment",
+    "autopay processed",
+    "auto-pay processed",
+    "e-transfer sent",
+    "payment to ",
+)
+_NEW_STATEMENT_PHRASES = (
+    "statement is ready",
+    "bill is ready",
+    "amount due",
+    "balance due",
+    "minimum payment due",
+)
 
 
 def _dates_within_window(d1: str | None, d2: str | None, days: int = 14) -> bool:
@@ -19,16 +50,117 @@ def _dates_within_window(d1: str | None, d2: str | None, days: int = 14) -> bool
         return False
 
 
+def _vendor_tokens(*texts: str | None) -> set[str]:
+    tokens: set[str] = set()
+    for text in texts:
+        if not text:
+            continue
+        for tok in re.findall(r"[a-z0-9]+", text.lower()):
+            if tok in _VENDOR_STOPWORDS:
+                continue
+            if len(tok) >= 3 or tok in _KEEP_SHORT_VENDORS:
+                tokens.add(tok)
+    return tokens
+
+
+def is_payment_confirmation_extraction(payload: dict[str, Any], action_type: str) -> bool:
+    if payload.get("extraction_type") != "bill":
+        return False
+    if action_type == "complete":
+        return True
+    blob = f"{payload.get('title') or ''} {payload.get('description') or ''}".lower()
+    if any(p in blob for p in _NEW_STATEMENT_PHRASES):
+        return False
+    return any(p in blob for p in _PAYMENT_CONFIRM_PHRASES)
+
+
+def match_unpaid_bill_for_payment(
+    candidates: list[dict[str, Any]],
+    payload: dict[str, Any],
+    payment_date_str: str | None = None,
+) -> dict[str, Any] | None:
+    """
+    Reconcile a bill payment confirmation against an open unpaid bill:
+    - Exact amount match within $0.01
+    - Vendor token overlap (handles bank bill-payment receipts like 'Bill payment to Rogers')
+    - Payment date within [-5, +35] days of the open bill's due_date (or created_at fallback)
+    - FIFO tie-breaker: oldest unpaid bill first when multiple cycles share the same amount
+    """
+    new_amount = payload.get("amount")
+    if new_amount is None:
+        return None
+    try:
+        pay_amt = float(new_amount)
+    except (TypeError, ValueError):
+        return None
+
+    pay_date_raw = payment_date_str or payload.get("due_date")
+    pay_date: date | None = None
+    if pay_date_raw:
+        try:
+            pay_date = date.fromisoformat(str(pay_date_raw)[:10])
+        except ValueError:
+            pay_date = None
+
+    pay_tokens = _vendor_tokens(
+        payload.get("provider_name"),
+        payload.get("title"),
+        payload.get("description"),
+    )
+    if not pay_tokens:
+        return None
+
+    matches: list[tuple[str, dict[str, Any]]] = []
+    for ob in candidates:
+        if ob.get("type") != "bill" or ob.get("status") not in ("pending", "in_progress"):
+            continue
+
+        bd = ob.get("bill_details")
+        existing_amt = (bd[0] if isinstance(bd, list) and bd else (bd or {})).get("amount")
+        if existing_amt is None:
+            continue
+        try:
+            if abs(float(existing_amt) - pay_amt) > 0.01:
+                continue
+        except (TypeError, ValueError):
+            continue
+
+        ob_tokens = _vendor_tokens(ob.get("provider_name"), ob.get("title"))
+        if not (pay_tokens & ob_tokens):
+            continue
+
+        bill_ref_raw = ob.get("due_date") or ob.get("created_at")
+        if pay_date and bill_ref_raw:
+            try:
+                bill_d = date.fromisoformat(str(bill_ref_raw)[:10])
+                delta_days = (pay_date - bill_d).days
+                # Allow paying up to 15 days before due date and up to 35 days after due date
+                if delta_days < -15 or delta_days > 35:
+                    continue
+            except ValueError:
+                pass
+
+        sort_key = str(ob.get("due_date") or ob.get("created_at") or "9999-12-31")[:10]
+        matches.append((sort_key, ob))
+
+    if not matches:
+        return None
+    matches.sort(key=lambda item: item[0])
+    return matches[0][1]
+
+
 def find_matching_obligation(
     *,
     user_id: str,
     gmail_thread_id: str | None,
     payload: dict[str, Any],
     supabase_client: Any,
+    action_type: str = "create",
+    email_received_at: str | None = None,
 ) -> dict[str, Any] | None:
     """
-    Duplicate & Change Detection (PRD §6.4–§6.5).
-    Matches existing active obligations by thread ID, booking/account ref, or type+provider+date window.
+    Duplicate & Change Detection (PRD §6.4–§6.5) + 35-Day Bill-to-Payment Reconciliation.
+    Matches existing active obligations by thread ID, payment reconciliation, or type+provider+date window.
     """
     # 1. Thread match via email_messages -> obligation_sources
     if gmail_thread_id:
@@ -60,7 +192,7 @@ def find_matching_obligation(
                 if ob_resp and ob_resp.data:
                     return ob_resp.data[0]
 
-    # 2. Attribute match: same type + provider/title overlap + date within ±14 days
+    # 2. Attribute match: same type + provider/title overlap + date window
     ext_type = payload.get("extraction_type")
     if ext_type not in ("task", "event", "bill", "renewal"):
         return None
@@ -72,13 +204,24 @@ def find_matching_obligation(
         .eq("type", ext_type)
         .execute()
     )
+    candidate_rows = candidates.data or []
+
+    # 2a. Bill-to-Payment Reconciliation (up to 35 days after due date, exact amount + vendor tokens, FIFO)
+    if is_payment_confirmation_extraction(payload, action_type):
+        reconciled = match_unpaid_bill_for_payment(
+            candidate_rows,
+            payload,
+            payment_date_str=email_received_at or payload.get("due_date"),
+        )
+        if reconciled:
+            return reconciled
 
     provider = (payload.get("provider_name") or "").lower().strip()
     title = (payload.get("title") or "").lower().strip()
     due_date = payload.get("due_date")
     new_amount = payload.get("amount")
 
-    for ob in candidates.data or []:
+    for ob in candidate_rows:
         if ob.get("status") in ("dismissed",):
             continue
         ob_title = (ob.get("title") or "").lower()
@@ -166,7 +309,7 @@ def materialize_obligation_from_payload(
                 _link_obligation_source(supabase_client, ob_id, email_message_id, "cancelled_by")
             return ob_id, "cancelled"
 
-        if action_type == "complete":
+        if action_type == "complete" or is_payment_confirmation_extraction(payload, action_type):
             new_status = "paid" if ext_type == "bill" else "completed"
             supabase_client.table("obligations").update({"status": new_status}).eq("id", ob_id).execute()
             if ext_type == "bill":
@@ -434,6 +577,8 @@ async def process_queued_approved_emails(
                     gmail_thread_id=email_msg.get("gmail_thread_id"),
                     payload=sanitized,
                     supabase_client=supabase_client,
+                    action_type=action_type,
+                    email_received_at=email_msg.get("received_at"),
                 )
 
                 linked_ob_id: str | None = None

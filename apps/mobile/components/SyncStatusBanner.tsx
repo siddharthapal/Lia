@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { Palette, Radii } from '@/constants/theme';
+import { Fonts, Palette, Radii } from '@/constants/theme';
 import { apiRequest } from '@/lib/api';
 
 interface QueueStatus {
@@ -38,7 +38,7 @@ export function SyncStatusBanner() {
 
   return (
     <View style={styles.banner}>
-      <ActivityIndicator size="small" color={Palette.ink} />
+      <ActivityIndicator size="small" color={Palette.secondaryContainer} />
       <Text style={styles.text}>
         Syncing inbox ({pending} remaining) · updates automatically
       </Text>
@@ -52,17 +52,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderRadius: Radii.md,
-    backgroundColor: Palette.surfaceElevated,
+    backgroundColor: Palette.glassShell,
     borderWidth: 1,
-    borderColor: Palette.borderStrong,
+    borderColor: Palette.glassBorder,
   },
   text: {
     flex: 1,
+    fontFamily: Fonts.bodySemiBold,
     fontSize: 12.5,
-    fontWeight: '600',
-    color: Palette.inkSecondary,
-    letterSpacing: -0.1,
+    color: Palette.secondaryContainer,
   },
 });

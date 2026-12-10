@@ -1,12 +1,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ObligationRow } from '@/components/ObligationRow';
 import { SyncStatusBanner } from '@/components/SyncStatusBanner';
-import { GlassBackground, GlassCard, GlassSegment } from '@/components/ui/Glass';
-import { Palette, Radii, Spacing } from '@/constants/theme';
+import {
+  GlassBackground,
+  GlassCard,
+  GlassSegment,
+  QuickAddButton,
+} from '@/components/ui/Glass';
+import { Fonts, Palette, Radii, Spacing } from '@/constants/theme';
 import {
   fetchObligations,
   formatMoney,
@@ -58,6 +66,7 @@ export default function BillsScreen() {
   }
 
   const refreshing = billsQuery.isRefetching || renewalsQuery.isRefetching;
+  const isOverdueTab = view === 'Overdue';
 
   return (
     <GlassBackground>
@@ -70,35 +79,28 @@ export default function BillsScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            tintColor={Palette.ink}
+            tintColor={Palette.onBackground}
             refreshing={refreshing}
             onRefresh={() => queryClient.invalidateQueries({ queryKey: ['obligations'] })}
           />
         }>
-        <View>
-          <Text style={styles.eyebrow}>Payments & Renewals</Text>
-          <Text style={styles.heading}>Bills</Text>
+        <View style={styles.headerRow}>
+          <View>
+            <Text style={styles.eyebrow}>Payments & Renewals</Text>
+            <Text style={styles.heading}>Bills</Text>
+          </View>
+          <QuickAddButton onPress={() => router.push('/quick-add?type=bill')} />
         </View>
 
         <SyncStatusBanner />
 
-        {/* Editorial Hero Card */}
+        {/* Due This Month Hero Glass Card */}
         <GlassCard>
           <View style={styles.heroTopRow}>
             <Text style={styles.heroLabel}>DUE THIS MONTH · CAD</Text>
-            <View
-              style={[
-                styles.heroBadge,
-                { backgroundColor: overdueCount > 0 ? Palette.crimsonSoft : Palette.sageSoft },
-              ]}>
-              <Text
-                style={[
-                  styles.heroBadgeText,
-                  { color: overdueCount > 0 ? Palette.crimson : Palette.sage },
-                ]}>
-                {overdueCount > 0
-                  ? `${overdueCount} overdue`
-                  : 'On track'}
+            <View style={overdueCount > 0 ? styles.errorCountPill : styles.iceCountPill}>
+              <Text style={overdueCount > 0 ? styles.errorCountText : styles.iceCountText}>
+                {overdueCount > 0 ? `${overdueCount} overdue` : 'On track'}
               </Text>
             </View>
           </View>
@@ -116,21 +118,42 @@ export default function BillsScreen() {
         />
 
         <GlassCard>
-          <View style={styles.listHeader}>
-            <Text style={styles.cardTitle}>{view}</Text>
-            <Text style={styles.countBadge}>{filtered.length}</Text>
+          <View style={styles.sectionHeaderBetween}>
+            <View style={styles.sectionHeader}>
+              <LinearGradient
+                colors={
+                  isOverdueTab
+                    ? [Palette.meshSand, Palette.error]
+                    : [Palette.meshSand, Palette.secondary]
+                }
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.iconBadge}>
+                <SymbolView
+                  name={{ ios: 'doc.text.fill', android: 'receipt_long', web: 'receipt_long' }}
+                  tintColor={Palette.onSecondary}
+                  size={16}
+                />
+              </LinearGradient>
+              <Text style={styles.cardTitle}>{view}</Text>
+            </View>
+            <View style={isOverdueTab ? styles.errorCountPill : styles.iceCountPill}>
+              <Text style={isOverdueTab ? styles.errorCountText : styles.iceCountText}>
+                {filtered.length} {isOverdueTab ? 'overdue' : view === 'Paid' ? 'paid' : 'due'}
+              </Text>
+            </View>
           </View>
+
           {filtered.length === 0 ? (
             <Text style={styles.emptyText}>
               Nothing here yet. Approve billers in Settings → Gmail & Senders to track them
               automatically.
             </Text>
           ) : (
-            filtered.map((ob, idx) => (
+            filtered.map((ob) => (
               <ObligationRow
                 key={ob.id}
                 obligation={ob}
-                isFirst={idx === 0}
                 onPrimaryAction={handlePrimary}
                 primaryLabel={ob.type === 'renewal' ? 'Mark Handled' : 'Mark Paid'}
               />
@@ -144,41 +167,90 @@ export default function BillsScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.sectionGap },
-  eyebrow: { fontSize: 13, fontWeight: '600', color: Palette.inkMuted, marginBottom: 2 },
-  heading: { fontSize: 32, fontWeight: '700', color: Palette.ink, letterSpacing: -0.8 },
+  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.lg },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  eyebrow: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.secondaryContainer,
+  },
+  heading: {
+    fontFamily: Fonts.display,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.3,
+    color: Palette.onBackground,
+    marginTop: 2,
+  },
   heroTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   heroLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.9,
-    color: Palette.inkMuted,
-  },
-  heroBadge: {
-    paddingHorizontal: 9,
-    paddingVertical: 3.5,
-    borderRadius: Radii.pill,
-  },
-  heroBadgeText: {
-    fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    letterSpacing: 0.5,
+    color: Palette.secondaryContainer,
   },
   heroAmount: {
-    fontSize: 38,
-    fontWeight: '700',
-    color: Palette.ink,
-    letterSpacing: -1.2,
+    fontFamily: Fonts.display,
+    fontSize: 34,
+    lineHeight: 40,
+    letterSpacing: -0.4,
+    color: Palette.onBackground,
     fontVariant: ['tabular-nums'],
     marginVertical: 6,
   },
-  heroSub: { fontSize: 13, color: Palette.inkMuted, lineHeight: 19 },
-  listHeader: {
+  heroSub: {
+    fontFamily: Fonts.body,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Palette.secondaryContainer,
+  },
+  sectionHeaderBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
+    gap: 10,
   },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: Palette.ink, letterSpacing: -0.25 },
-  countBadge: { fontSize: 13, fontWeight: '700', color: Palette.inkMuted, fontVariant: ['tabular-nums'] },
-  emptyText: { fontSize: 14, color: Palette.inkMuted, lineHeight: 21 },
+  iconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: { fontFamily: Fonts.title, fontSize: 17, color: Palette.onBackground },
+  iceCountPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.secondaryContainer,
+  },
+  iceCountText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.onSecondaryContainer,
+    fontVariant: ['tabular-nums'],
+  },
+  errorCountPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.errorContainer,
+  },
+  errorCountText: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.error,
+    fontVariant: ['tabular-nums'],
+  },
+  emptyText: {
+    fontFamily: Fonts.body,
+    fontSize: 14,
+    color: Palette.secondaryContainer,
+    lineHeight: 20,
+  },
 });

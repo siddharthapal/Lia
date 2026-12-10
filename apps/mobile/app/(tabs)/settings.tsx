@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -19,9 +20,10 @@ import {
   GlassCard,
   GlassPill,
   GlassSegment,
+  LuminousCard,
   PrimaryButton,
 } from '@/components/ui/Glass';
-import { Palette, Radii, Spacing } from '@/constants/theme';
+import { Fonts, Palette, Radii, Spacing } from '@/constants/theme';
 import { apiRequest } from '@/lib/api';
 import { supabase } from '@/lib/supabase';
 
@@ -132,7 +134,7 @@ export default function SettingsScreen() {
       const data = await apiRequest<Record<string, unknown>>('/privacy/export');
       const json = JSON.stringify(data, null, 2);
       await Share.share({
-        title: 'LifeAdmin PIPEDA Data Export',
+        title: 'Lia PIPEDA Data Export',
         message: json,
       });
     } catch (err) {
@@ -227,7 +229,7 @@ export default function SettingsScreen() {
         setPendingConfirmationEmail(email.trim());
       } else {
         setSession(data.session);
-        Alert.alert('Welcome to LifeAdmin', 'Your account is created and signed in.');
+        Alert.alert('Welcome to Lia', 'Your account is created and signed in.');
       }
       return;
     }
@@ -294,18 +296,30 @@ export default function SettingsScreen() {
             <Text style={styles.eyebrow}>Account & Privacy</Text>
             <Text style={styles.heading}>Settings</Text>
           </View>
-          <GlassPill
-            label={session ? 'Signed In' : pendingConfirmationEmail ? 'Verify Email' : 'Guest'}
-            dotColor={
-              session ? Palette.sage : pendingConfirmationEmail ? Palette.ochre : Palette.inkFaint
-            }
-          />
+          <View style={styles.statusChip}>
+            <View
+              style={[
+                styles.statusDot,
+                {
+                  backgroundColor: session
+                    ? Palette.secondaryContainer
+                    : pendingConfirmationEmail
+                      ? Palette.meshSand
+                      : Palette.outlineVariant,
+                },
+              ]}
+            />
+            <Text style={styles.statusText}>
+              {session ? 'Signed In' : pendingConfirmationEmail ? 'Verify Email' : 'Guest'}
+            </Text>
+          </View>
         </View>
 
         {session ? (
           <>
+            {/* Account Card */}
             <GlassCard>
-              <View style={styles.profileRow}>
+              <LuminousCard style={styles.profileRow}>
                 <View style={styles.avatar}>
                   <Text style={styles.avatarText}>{initials}</Text>
                 </View>
@@ -315,30 +329,31 @@ export default function SettingsScreen() {
                   </Text>
                   <Text style={styles.profileMeta}>Canada · America/Toronto · Free Plan</Text>
                 </View>
-              </View>
+              </LuminousCard>
 
               <PrimaryButton
                 label="Sign Out"
-                variant="secondary"
+                variant="danger"
                 onPress={handleSignOut}
-                style={{ marginTop: 14 }}
+                style={{ marginTop: 12 }}
               />
             </GlassCard>
 
+            {/* Gmail & Senders Card */}
             <GlassCard>
               <View style={styles.sectionHeader}>
-                <View style={[styles.iconBadge, { backgroundColor: Palette.indigoSoft }]}>
+                <View style={styles.cobaltBadge}>
                   <SymbolView
                     name={{ ios: 'envelope.fill', android: 'mail', web: 'mail' }}
-                    tintColor={Palette.indigo}
-                    size={13}
+                    tintColor={Palette.onSecondary}
+                    size={16}
                   />
                 </View>
                 <Text style={styles.cardTitle}>Gmail & Senders</Text>
               </View>
               <Text style={styles.cardSub}>
                 Connect Gmail accounts separately from sign-in and approve only the senders you want
-                LifeAdmin to read.
+                Lia to read.
               </Text>
               <PrimaryButton
                 label="Manage Gmail & Senders"
@@ -346,13 +361,14 @@ export default function SettingsScreen() {
               />
             </GlassCard>
 
+            {/* Household Card */}
             <GlassCard>
               <View style={styles.sectionHeader}>
-                <View style={[styles.iconBadge, { backgroundColor: Palette.plumSoft }]}>
+                <View style={styles.cobaltBadge}>
                   <SymbolView
                     name={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
-                    tintColor={Palette.plum}
-                    size={13}
+                    tintColor={Palette.onSecondary}
+                    size={16}
                   />
                 </View>
                 <Text style={styles.cardTitle}>Household</Text>
@@ -362,7 +378,7 @@ export default function SettingsScreen() {
                 <View key={inv.id} style={styles.inviteBox}>
                   <Text style={styles.cardSub}>
                     Invited to join{' '}
-                    <Text style={styles.boldText}>{inv.households?.name || 'a household'}</Text>
+                    <Text style={styles.boldWhite}>{inv.households?.name || 'a household'}</Text>
                   </Text>
                   <View style={styles.pillRow}>
                     <GlassPill
@@ -372,6 +388,7 @@ export default function SettingsScreen() {
                     />
                     <GlassPill
                       label="Decline"
+                      tone="light"
                       onPress={() => handleRespondInvite(inv.id, 'reject')}
                     />
                   </View>
@@ -379,34 +396,37 @@ export default function SettingsScreen() {
               ))}
 
               {currentHousehold?.household ? (
-                <View style={styles.hhContent}>
-                  <Text style={styles.hhName}>{currentHousehold.household.name}</Text>
-                  <Text style={styles.cardSub}>
-                    {currentHousehold.role} · {currentHousehold.household.timezone} ·{' '}
-                    {(currentHousehold.members ?? []).length} member
-                    {(currentHousehold.members ?? []).length === 1 ? '' : 's'}
-                  </Text>
-
-                  {(currentHousehold.members ?? []).map((m) => (
-                    <View key={m.user_id} style={styles.memberRow}>
-                      <View style={styles.memberAvatar}>
-                        <Text style={styles.memberAvatarText}>
-                          {(m.users?.email?.[0] ?? 'M').toUpperCase()}
-                        </Text>
-                      </View>
-                      <Text style={styles.memberEmail} numberOfLines={1}>
-                        {m.users?.email || m.user_id}
+                <View style={{ gap: 12 }}>
+                  <LuminousCard style={{ gap: 10 }}>
+                    <View>
+                      <Text style={styles.hhName}>{currentHousehold.household.name}</Text>
+                      <Text style={styles.hhMeta}>
+                        {currentHousehold.role} · {currentHousehold.household.timezone} ·{' '}
+                        {(currentHousehold.members ?? []).length} member
+                        {(currentHousehold.members ?? []).length === 1 ? '' : 's'}
                       </Text>
-                      <Text style={styles.memberRole}>{m.role}</Text>
                     </View>
-                  ))}
+                    {(currentHousehold.members ?? []).map((m) => (
+                      <View key={m.user_id} style={styles.memberRow}>
+                        <View style={styles.memberAvatar}>
+                          <Text style={styles.memberAvatarText}>
+                            {(m.users?.email?.[0] ?? 'M').toUpperCase()}
+                          </Text>
+                        </View>
+                        <Text style={styles.memberEmail} numberOfLines={1}>
+                          {m.users?.email || m.user_id}
+                        </Text>
+                        <Text style={styles.memberRole}>{m.role}</Text>
+                      </View>
+                    ))}
+                  </LuminousCard>
 
                   {currentHousehold.role === 'owner' ? (
-                    <View style={styles.inviteForm}>
+                    <View style={{ gap: 10 }}>
                       <TextInput
                         style={styles.input}
                         placeholder="Invite partner by email"
-                        placeholderTextColor={Palette.inkFaint}
+                        placeholderTextColor={Palette.outline}
                         autoCapitalize="none"
                         keyboardType="email-address"
                         value={inviteEmail}
@@ -434,7 +454,7 @@ export default function SettingsScreen() {
                   <TextInput
                     style={styles.input}
                     placeholder="Household name (e.g., Pal Family)"
-                    placeholderTextColor={Palette.inkFaint}
+                    placeholderTextColor={Palette.outline}
                     value={householdName}
                     onChangeText={setHouseholdName}
                   />
@@ -446,22 +466,88 @@ export default function SettingsScreen() {
                 </View>
               )}
             </GlassCard>
+
+            {/* Reminders & Notifications Card */}
+            <GlassCard>
+              <View style={styles.sectionHeader}>
+                <LinearGradient
+                  colors={[Palette.meshSand, Palette.error]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.cobaltBadge}>
+                  <SymbolView
+                    name={{ ios: 'bell.badge.fill', android: 'notifications', web: 'notifications' }}
+                    tintColor={Palette.onError}
+                    size={16}
+                  />
+                </LinearGradient>
+                <Text style={styles.cardTitle}>Reminders & Notifications</Text>
+              </View>
+
+              <View style={{ gap: 12 }}>
+                <LuminousCard style={styles.toggleCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.toggleLabel}>In-App Reminders</Text>
+                    <Text style={styles.toggleSub}>Show upcoming deadlines in Notifications</Text>
+                  </View>
+                  <Switch
+                    value={notifPrefs.in_app_enabled}
+                    onValueChange={(val) => saveNotifPrefs({ ...notifPrefs, in_app_enabled: val })}
+                    trackColor={{ false: Palette.surfaceContainer, true: Palette.secondary }}
+                    thumbColor={Palette.surfaceLowest}
+                  />
+                </LuminousCard>
+
+                <LuminousCard style={styles.toggleCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.toggleLabel}>Push Notifications</Text>
+                    <Text style={styles.toggleSub}>Receive mobile alerts for bills & events</Text>
+                  </View>
+                  <Switch
+                    value={notifPrefs.push_enabled}
+                    onValueChange={(val) => saveNotifPrefs({ ...notifPrefs, push_enabled: val })}
+                    trackColor={{ false: Palette.surfaceContainer, true: Palette.secondary }}
+                    thumbColor={Palette.surfaceLowest}
+                  />
+                </LuminousCard>
+
+                <View style={{ gap: 8 }}>
+                  <Text style={styles.cardSubCompact}>Remind me:</Text>
+                  <View style={styles.pillWrap}>
+                    {REMINDER_OPTIONS.map((opt) => (
+                      <GlassPill
+                        key={opt.key}
+                        label={opt.label}
+                        active={notifPrefs.default_reminders.includes(opt.key)}
+                        onPress={() => toggleReminderOffset(opt.key)}
+                      />
+                    ))}
+                  </View>
+                </View>
+
+                <PrimaryButton
+                  label="View Notifications Feed"
+                  variant="secondary"
+                  onPress={() => router.push('/notifications')}
+                />
+              </View>
+            </GlassCard>
           </>
         ) : pendingConfirmationEmail ? (
           <GlassCard>
             <View style={styles.sectionHeader}>
-              <View style={[styles.iconBadge, { backgroundColor: Palette.ochreSoft }]}>
+              <View style={styles.cobaltBadge}>
                 <SymbolView
                   name={{ ios: 'envelope.badge.fill', android: 'mail', web: 'mail' }}
-                  tintColor={Palette.ochre}
-                  size={13}
+                  tintColor={Palette.onSecondary}
+                  size={16}
                 />
               </View>
               <Text style={styles.cardTitle}>Check Your Inbox</Text>
             </View>
             <Text style={styles.cardSub}>
               We sent a confirmation link to{' '}
-              <Text style={styles.boldText}>{pendingConfirmationEmail}</Text>. Tap the link in your
+              <Text style={styles.boldWhite}>{pendingConfirmationEmail}</Text>. Tap the link in your
               email, then sign in below.
             </Text>
             <PrimaryButton
@@ -495,7 +581,7 @@ export default function SettingsScreen() {
                 <TextInput
                   style={styles.input}
                   placeholder="Full name (optional)"
-                  placeholderTextColor={Palette.inkFaint}
+                  placeholderTextColor={Palette.outline}
                   value={fullName}
                   onChangeText={setFullName}
                 />
@@ -504,7 +590,7 @@ export default function SettingsScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="Email address"
-                placeholderTextColor={Palette.inkFaint}
+                placeholderTextColor={Palette.outline}
                 autoCapitalize="none"
                 keyboardType="email-address"
                 value={email}
@@ -513,7 +599,7 @@ export default function SettingsScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="Password (min 6 characters)"
-                placeholderTextColor={Palette.inkFaint}
+                placeholderTextColor={Palette.outline}
                 secureTextEntry
                 value={password}
                 onChangeText={setPassword}
@@ -529,72 +615,14 @@ export default function SettingsScreen() {
           </GlassCard>
         )}
 
+        {/* Privacy & PIPEDA Controls Card */}
         <GlassCard>
           <View style={styles.sectionHeader}>
-            <View style={[styles.iconBadge, { backgroundColor: Palette.ochreSoft }]}>
-              <SymbolView
-                name={{ ios: 'bell.badge.fill', android: 'notifications', web: 'notifications' }}
-                tintColor={Palette.ochre}
-                size={13}
-              />
-            </View>
-            <Text style={styles.cardTitle}>Reminders & Notifications</Text>
-          </View>
-          {session ? (
-            <View style={{ gap: 12 }}>
-              <View style={styles.toggleRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>In-App Reminders</Text>
-                  <Text style={styles.toggleSub}>Show upcoming deadlines in your Notifications feed</Text>
-                </View>
-                <Switch
-                  value={notifPrefs.in_app_enabled}
-                  onValueChange={(val) => saveNotifPrefs({ ...notifPrefs, in_app_enabled: val })}
-                  trackColor={{ false: Palette.surfaceMuted, true: Palette.primary }}
-                />
-              </View>
-              <View style={styles.toggleRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.toggleLabel}>Push Notifications</Text>
-                  <Text style={styles.toggleSub}>Receive mobile alerts for bills & events</Text>
-                </View>
-                <Switch
-                  value={notifPrefs.push_enabled}
-                  onValueChange={(val) => saveNotifPrefs({ ...notifPrefs, push_enabled: val })}
-                  trackColor={{ false: Palette.surfaceMuted, true: Palette.primary }}
-                />
-              </View>
-              <View style={{ gap: 8 }}>
-                <Text style={styles.toggleSub}>Remind me:</Text>
-                <View style={styles.pillWrap}>
-                  {REMINDER_OPTIONS.map((opt) => (
-                    <GlassPill
-                      key={opt.key}
-                      label={opt.label}
-                      active={notifPrefs.default_reminders.includes(opt.key)}
-                      onPress={() => toggleReminderOffset(opt.key)}
-                    />
-                  ))}
-                </View>
-              </View>
-              <PrimaryButton
-                label="View Notifications Feed"
-                variant="secondary"
-                onPress={() => router.push('/notifications')}
-              />
-            </View>
-          ) : (
-            <Text style={styles.cardSub}>Sign in to customize your reminder schedule.</Text>
-          )}
-        </GlassCard>
-
-        <GlassCard>
-          <View style={styles.sectionHeader}>
-            <View style={[styles.iconBadge, { backgroundColor: Palette.sageSoft }]}>
+            <View style={styles.cobaltBadge}>
               <SymbolView
                 name={{ ios: 'lock.shield.fill', android: 'security', web: 'security' }}
-                tintColor={Palette.sage}
-                size={13}
+                tintColor={Palette.onSecondary}
+                size={16}
               />
             </View>
             <Text style={styles.cardTitle}>Privacy & PIPEDA Controls</Text>
@@ -618,15 +646,15 @@ export default function SettingsScreen() {
                   onPress={() => setShowDeleteConfirm(true)}
                 />
               ) : (
-                <View style={styles.deleteConfirmBox}>
+                <LuminousCard tone="error" style={{ gap: 10 }}>
                   <Text style={styles.deleteWarn}>
                     This permanently revokes Gmail access and deletes all obligations, senders, and
-                    account records. Type <Text style={styles.boldText}>{userEmail}</Text> to confirm:
+                    account records. Type <Text style={{ fontFamily: Fonts.bodyBold }}>{userEmail}</Text> to confirm:
                   </Text>
                   <TextInput
                     style={styles.input}
                     placeholder={userEmail}
-                    placeholderTextColor={Palette.inkFaint}
+                    placeholderTextColor={Palette.outline}
                     autoCapitalize="none"
                     keyboardType="email-address"
                     value={deleteConfirmEmail}
@@ -650,7 +678,7 @@ export default function SettingsScreen() {
                       style={{ flex: 1 }}
                     />
                   </View>
-                </View>
+                </LuminousCard>
               )}
             </View>
           ) : null}
@@ -662,91 +690,131 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.sectionGap },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
-  eyebrow: { fontSize: 13, fontWeight: '600', color: Palette.inkMuted, marginBottom: 2 },
-  heading: { fontSize: 32, fontWeight: '700', color: Palette.ink, letterSpacing: -0.8 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 8 },
-  iconBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
+  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.lg },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  eyebrow: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.secondaryContainer,
+  },
+  heading: {
+    fontFamily: Fonts.display,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.3,
+    color: Palette.onBackground,
+    marginTop: 2,
+  },
+  statusChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: Radii.pill,
+    backgroundColor: 'rgba(29, 78, 216, 0.80)',
+    borderWidth: 1,
+    borderColor: 'rgba(219, 234, 254, 0.50)',
+  },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusText: { fontFamily: Fonts.bodySemiBold, fontSize: 12, color: Palette.onSecondary },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
+  cobaltBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Palette.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: Palette.ink, letterSpacing: -0.25 },
-  cardSub: { fontSize: 13.5, color: Palette.inkMuted, lineHeight: 20, marginBottom: 14 },
-  boldText: { fontWeight: '700', color: Palette.ink },
-  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 13 },
+  cardTitle: { fontFamily: Fonts.title, fontSize: 17, color: Palette.onBackground },
+  cardSub: {
+    fontFamily: Fonts.body,
+    fontSize: 14,
+    color: Palette.secondaryContainer,
+    lineHeight: 20,
+    marginBottom: 14,
+  },
+  cardSubCompact: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.secondaryContainer,
+  },
+  boldWhite: { fontFamily: Fonts.bodyBold, color: Palette.onBackground },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: Palette.primary,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: Palette.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: Palette.inkInverse, fontSize: 18, fontWeight: '700' },
+  avatarText: { fontFamily: Fonts.title, color: Palette.onSecondary, fontSize: 18 },
   profileInfo: { flex: 1, gap: 2 },
-  profileEmail: { fontSize: 15.5, fontWeight: '700', color: Palette.ink, letterSpacing: -0.2 },
-  profileMeta: { fontSize: 12.5, color: Palette.inkMuted },
+  profileEmail: { fontFamily: Fonts.bodySemiBold, fontSize: 15, color: Palette.onSurface },
+  profileMeta: { fontFamily: Fonts.body, fontSize: 13, color: Palette.onSecondaryContainer },
   inviteBox: { marginBottom: 12 },
   pillRow: { flexDirection: 'row', gap: 8 },
-  hhContent: { gap: 4 },
-  hhName: { fontSize: 17, fontWeight: '700', color: Palette.ink, letterSpacing: -0.3 },
+  hhName: { fontFamily: Fonts.title, fontSize: 17, color: Palette.onSurface },
+  hhMeta: {
+    fontFamily: Fonts.body,
+    fontSize: 13,
+    color: Palette.onSecondaryContainer,
+    marginTop: 2,
+  },
   memberRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 8,
+    paddingTop: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Palette.hairline,
+    borderTopColor: 'rgba(29, 78, 216, 0.20)',
   },
   memberAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Palette.surfaceMuted,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Palette.secondary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  memberAvatarText: { fontSize: 12, fontWeight: '700', color: Palette.ink },
-  memberEmail: { flex: 1, fontSize: 13.5, fontWeight: '600', color: Palette.ink },
+  memberAvatarText: { fontFamily: Fonts.bodySemiBold, fontSize: 12, color: Palette.onSecondary },
+  memberEmail: { flex: 1, fontFamily: Fonts.body, fontSize: 14, color: Palette.onSurface },
   memberRole: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: Palette.inkMuted,
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.onSecondaryContainer,
     textTransform: 'capitalize',
   },
-  inviteForm: { marginTop: 12, gap: 10 },
-  pendingInvite: { fontSize: 12.5, color: Palette.inkMuted, marginTop: 2 },
+  pendingInvite: { fontFamily: Fonts.body, fontSize: 12.5, color: Palette.secondaryContainer },
   input: {
+    minHeight: 44,
     borderWidth: 1,
-    borderColor: Palette.borderStrong,
-    backgroundColor: Palette.surfaceMuted,
+    borderColor: 'rgba(255, 255, 255, 0.65)',
+    backgroundColor: Palette.surfaceLowest95,
     borderRadius: Radii.md,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 14.5,
-    color: Palette.ink,
+    paddingVertical: 10,
+    fontFamily: Fonts.body,
+    fontSize: 14,
+    color: Palette.onSurface,
   },
-  listItem: { fontSize: 13.5, color: Palette.inkSecondary, lineHeight: 22 },
-  toggleRow: {
+  listItem: {
+    fontFamily: Fonts.body,
+    fontSize: 13.5,
+    color: Palette.secondaryContainer,
+    lineHeight: 21,
+  },
+  toggleCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    paddingVertical: 4,
   },
-  toggleLabel: { fontSize: 14.5, fontWeight: '600', color: Palette.ink },
-  toggleSub: { fontSize: 12.5, color: Palette.inkMuted, marginTop: 1 },
+  toggleLabel: { fontFamily: Fonts.bodySemiBold, fontSize: 14.5, color: Palette.onSurface },
+  toggleSub: { fontFamily: Fonts.body, fontSize: 12.5, color: Palette.onSecondaryContainer, marginTop: 2 },
   pillWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   privacyActions: { marginTop: 14, gap: 10 },
-  deleteConfirmBox: {
-    gap: 10,
-    padding: 12,
-    borderRadius: Radii.md,
-    backgroundColor: Palette.crimsonSoft,
-  },
-  deleteWarn: { fontSize: 12.5, color: Palette.crimson, lineHeight: 18 },
+  deleteWarn: { fontFamily: Fonts.body, fontSize: 13, color: Palette.error, lineHeight: 19 },
 });

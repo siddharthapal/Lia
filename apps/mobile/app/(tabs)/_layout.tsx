@@ -3,38 +3,35 @@ import { Tabs } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { StyleSheet } from 'react-native';
 
-import { Palette, Shadow } from '@/constants/theme';
+import { Fonts, Palette } from '@/constants/theme';
 
 export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Palette.ink,
-        tabBarInactiveTintColor: Palette.inkFaint,
+        animation: 'shift',
+        tabBarActiveTintColor: Palette.secondaryContainer,
+        tabBarInactiveTintColor: Palette.onBackgroundMuted,
         tabBarStyle: {
           position: 'absolute',
-          left: 20,
-          right: 20,
-          bottom: 20,
-          height: 64,
-          paddingBottom: 8,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 82,
+          paddingBottom: 22,
           paddingTop: 8,
-          borderRadius: 32,
-          borderTopWidth: 0,
-          borderWidth: 1,
-          borderColor: 'rgba(24, 24, 27, 0.08)',
-          backgroundColor: 'rgba(255, 255, 255, 0.86)',
-          overflow: 'hidden',
-          ...Shadow.floatingBar,
+          borderTopWidth: 1,
+          borderTopColor: 'rgba(255, 255, 255, 0.28)',
+          backgroundColor: 'rgba(11, 15, 26, 0.78)',
         },
         tabBarBackground: () => (
-          <BlurView intensity={80} tint="light" style={StyleSheet.absoluteFill} />
+          <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />
         ),
         tabBarLabelStyle: {
-          fontSize: 10.5,
-          fontWeight: '600',
-          letterSpacing: -0.1,
+          fontFamily: Fonts.bodySemiBold,
+          fontSize: 11.5,
+          letterSpacing: 0.1,
         },
       }}>
       <Tabs.Screen
@@ -45,7 +42,7 @@ export default function TabLayout() {
             <SymbolView
               name={{ ios: focused ? 'house.fill' : 'house', android: 'home', web: 'home' }}
               tintColor={color}
-              size={21}
+              size={22}
             />
           ),
         }}
@@ -58,7 +55,7 @@ export default function TabLayout() {
             <SymbolView
               name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }}
               tintColor={color}
-              size={21}
+              size={22}
             />
           ),
         }}
@@ -75,7 +72,7 @@ export default function TabLayout() {
                 web: 'check_circle',
               }}
               tintColor={color}
-              size={21}
+              size={22}
             />
           ),
         }}
@@ -92,7 +89,7 @@ export default function TabLayout() {
                 web: 'receipt_long',
               }}
               tintColor={color}
-              size={21}
+              size={22}
             />
           ),
         }}
@@ -101,15 +98,15 @@ export default function TabLayout() {
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ color, focused }) => (
+          tabBarIcon: ({ color }) => (
             <SymbolView
               name={{
-                ios: focused ? 'slider.horizontal.3' : 'slider.horizontal.3',
+                ios: 'slider.horizontal.3',
                 android: 'settings',
                 web: 'settings',
               }}
               tintColor={color}
-              size={21}
+              size={22}
             />
           ),
         }}

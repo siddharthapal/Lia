@@ -19,9 +19,10 @@ import {
   GlassCard,
   GlassPill,
   GlassSegment,
+  LuminousCard,
   PrimaryButton,
 } from '@/components/ui/Glass';
-import { Palette, Radii, Spacing } from '@/constants/theme';
+import { Fonts, Palette, Radii, Spacing } from '@/constants/theme';
 import { apiRequest } from '@/lib/api';
 
 interface GmailConnection {
@@ -62,6 +63,7 @@ export default function GmailSendersScreen() {
   const [filter, setFilter] = useState<SenderFilterLabel>('All');
   const [selectedInboxId, setSelectedInboxId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [showAddManual, setShowAddManual] = useState(false);
   const [manualEmail, setManualEmail] = useState('');
   const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
   const [activeAction, setActiveAction] = useState<'scan' | 'discover' | 'other' | null>(null);
@@ -156,7 +158,7 @@ export default function GmailSendersScreen() {
       if (!searchQuery) {
         Alert.alert(
           'Senders Found',
-          `Found ${res.discovered_count} recent senders. Approve the ones you want LifeAdmin to track, then tap "Scan Approved Emails".`
+          `Found ${res.discovered_count} recent senders. Approve the ones you want Lia to track, then tap "Scan Approved Emails".`
         );
       }
     } catch (err) {
@@ -262,6 +264,7 @@ export default function GmailSendersScreen() {
         body: JSON.stringify({ email_address: manualEmail.trim(), status: 'approved' }),
       });
       setManualEmail('');
+      setShowAddManual(false);
       await loadData();
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Could not add sender');
@@ -318,7 +321,7 @@ export default function GmailSendersScreen() {
           {connections.length > 0 ? (
             <View style={styles.btnCol}>
               {connections.map((conn) => (
-                <View key={conn.id} style={styles.accountRow}>
+                <LuminousCard key={conn.id} style={styles.accountRow}>
                   <View style={styles.accountLeft}>
                     <View style={styles.connectedDot} />
                     <Text style={styles.accountEmail} numberOfLines={1}>
@@ -331,7 +334,7 @@ export default function GmailSendersScreen() {
                     style={({ pressed }) => [styles.disconnectMini, pressed && { opacity: 0.7 }]}>
                     <Text style={styles.disconnectMiniText}>Remove</Text>
                   </Pressable>
-                </View>
+                </LuminousCard>
               ))}
 
               <PrimaryButton
@@ -360,7 +363,7 @@ export default function GmailSendersScreen() {
               </View>
 
               {loading && (activeAction === 'scan' || activeAction === 'discover') ? (
-                <View style={styles.progressPanel}>
+                <LuminousCard style={styles.progressPanel}>
                   <View style={styles.progressHeader}>
                     <Text style={styles.progressStage} numberOfLines={1}>
                       {loadingLabel}
@@ -370,7 +373,7 @@ export default function GmailSendersScreen() {
                   <View style={styles.progressTrack}>
                     <View style={[styles.progressBar, { width: `${progress}%` }]} />
                   </View>
-                </View>
+                </LuminousCard>
               ) : null}
             </View>
           ) : (
@@ -382,11 +385,38 @@ export default function GmailSendersScreen() {
           )}
         </GlassCard>
 
+        {/* Decluttered Sender Allowlist Glass Card */}
         <GlassCard>
           <View style={styles.listHeader}>
-            <Text style={styles.cardTitle}>Sender Allowlist</Text>
-            <Text style={styles.countBadge}>{approvedCount} approved</Text>
+            <View>
+              <Text style={styles.cardTitle}>Sender Allowlist</Text>
+              <Text style={styles.countSub}>{approvedCount} approved</Text>
+            </View>
+            <GlassPill
+              label={showAddManual ? 'Close' : '+ Add sender'}
+              active={!showAddManual}
+              onPress={() => setShowAddManual((v) => !v)}
+            />
           </View>
+
+          {showAddManual ? (
+            <View style={styles.manualRow}>
+              <TextInput
+                style={[styles.input, { flex: 1 }]}
+                placeholder="bills@rogers.com"
+                placeholderTextColor={Palette.outline}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                value={manualEmail}
+                onChangeText={setManualEmail}
+              />
+              <Pressable
+                style={({ pressed }) => [styles.actionChipBtn, pressed && { opacity: 0.78 }]}
+                onPress={handleAddManual}>
+                <Text style={styles.actionChipText}>Add</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {connections.length > 1 ? (
             <ScrollView
@@ -417,35 +447,18 @@ export default function GmailSendersScreen() {
             <TextInput
               style={[styles.input, { flex: 1 }]}
               placeholder="Search senders (e.g. Rogers, Hydro)"
-              placeholderTextColor={Palette.inkFaint}
+              placeholderTextColor={Palette.outline}
               value={search}
               onChangeText={setSearch}
             />
             {search.trim().length >= 2 ? (
               <Pressable
-                style={({ pressed }) => [styles.actionChipBtn, pressed && { opacity: 0.75 }]}
+                style={({ pressed }) => [styles.actionChipBtn, pressed && { opacity: 0.78 }]}
                 onPress={() => handleDiscoverSenders(search.trim())}
                 disabled={loading}>
-                <Text style={styles.actionChipText}>Search Gmail</Text>
+                <Text style={styles.actionChipText}>Search</Text>
               </Pressable>
             ) : null}
-          </View>
-
-          <View style={styles.manualRow}>
-            <TextInput
-              style={[styles.input, { flex: 1 }]}
-              placeholder="Add sender manually (bills@rogers.com)"
-              placeholderTextColor={Palette.inkFaint}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              value={manualEmail}
-              onChangeText={setManualEmail}
-            />
-            <Pressable
-              style={({ pressed }) => [styles.actionChipBtn, pressed && { opacity: 0.75 }]}
-              onPress={handleAddManual}>
-              <Text style={styles.actionChipText}>Add</Text>
-            </Pressable>
           </View>
 
           {filteredSenders.length === 0 ? (
@@ -453,38 +466,44 @@ export default function GmailSendersScreen() {
               No senders here yet. Connect Gmail and tap Find Senders.
             </Text>
           ) : (
-            filteredSenders.map((sender, idx) => (
-              <View key={sender.id} style={[styles.senderRow, idx === 0 && styles.senderRowFirst]}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.senderName} numberOfLines={1}>
-                    {sender.display_name || sender.email_address}
-                  </Text>
-                  <Text style={styles.senderMeta} numberOfLines={2}>
-                    {sender.email_address} · {sender.message_count} msgs
-                    {connections.length > 1 && sender.inbox_email
-                      ? ` · ${sender.inbox_email.split('@')[0]}`
-                      : ''}
-                    {sender.permission?.assigned_category
-                      ? ` · ${sender.permission.assigned_category}`
-                      : ''}
-                  </Text>
-                </View>
-                <View style={styles.actionPills}>
-                  <GlassPill
-                    label="Approve"
-                    active={sender.permission?.status === 'approved'}
-                    dotColor={Palette.sage}
-                    onPress={() => handlePermission(sender.id, 'approved')}
-                  />
-                  <GlassPill
-                    label="Exclude"
-                    active={sender.permission?.status === 'excluded'}
-                    dotColor={Palette.crimson}
-                    onPress={() => handlePermission(sender.id, 'excluded')}
-                  />
-                </View>
-              </View>
-            ))
+            <View style={{ gap: 8 }}>
+              {filteredSenders.map((sender) => {
+                const isApproved = sender.permission?.status === 'approved';
+                const isExcluded = sender.permission?.status === 'excluded';
+                return (
+                  <LuminousCard
+                    key={sender.id}
+                    tone={isExcluded ? 'error' : 'ice'}
+                    style={styles.senderCard}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.senderName} numberOfLines={1}>
+                        {sender.display_name || sender.email_address}
+                      </Text>
+                      <Text style={styles.senderMeta} numberOfLines={2}>
+                        {sender.email_address} · {sender.message_count} msgs
+                        {connections.length > 1 && sender.inbox_email
+                          ? ` · ${sender.inbox_email.split('@')[0]}`
+                          : ''}
+                      </Text>
+                    </View>
+                    <View style={styles.actionPills}>
+                      <GlassPill
+                        label={isApproved ? 'Approved' : 'Approve'}
+                        active={isApproved}
+                        tone="light"
+                        onPress={() => handlePermission(sender.id, 'approved')}
+                      />
+                      <GlassPill
+                        label={isExcluded ? 'Excluded' : 'Exclude'}
+                        active={isExcluded}
+                        tone="error"
+                        onPress={() => handlePermission(sender.id, 'excluded')}
+                      />
+                    </View>
+                  </LuminousCard>
+                );
+              })}
+            </View>
           )}
         </GlassCard>
       </ScrollView>
@@ -494,19 +513,43 @@ export default function GmailSendersScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.sectionGap },
+  content: { paddingHorizontal: Spacing.screenX, gap: Spacing.lg },
   topBar: { flexDirection: 'row', justifyContent: 'flex-start' },
-  eyebrow: { fontSize: 13, fontWeight: '600', color: Palette.inkMuted, marginBottom: 2 },
-  heading: { fontSize: 30, fontWeight: '700', color: Palette.ink, letterSpacing: -0.7 },
+  eyebrow: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.secondaryContainer,
+  },
+  heading: {
+    fontFamily: Fonts.display,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.3,
+    color: Palette.onBackground,
+    marginTop: 2,
+  },
   listHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 10,
   },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: Palette.ink, letterSpacing: -0.25 },
-  countBadge: { fontSize: 12.5, fontWeight: '600', color: Palette.inkMuted },
-  cardSub: { fontSize: 13.5, color: Palette.inkMuted, lineHeight: 20, marginTop: 4, marginBottom: 14 },
+  cardTitle: { fontFamily: Fonts.title, fontSize: 17, color: Palette.onBackground },
+  countSub: {
+    fontFamily: Fonts.bodySemiBold,
+    fontSize: 12,
+    color: Palette.secondaryContainer,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  cardSub: {
+    fontFamily: Fonts.body,
+    fontSize: 14,
+    color: Palette.secondaryContainer,
+    lineHeight: 20,
+    marginTop: 4,
+    marginBottom: 14,
+  },
   btnCol: { gap: 10 },
   btnRow: { flexDirection: 'row', gap: 10 },
   accountRow: {
@@ -514,84 +557,74 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    borderRadius: Radii.md,
-    backgroundColor: Palette.surfaceMuted,
-    borderWidth: 1,
-    borderColor: Palette.border,
   },
   accountLeft: { flexDirection: 'row', alignItems: 'center', gap: 9, flex: 1 },
-  connectedDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: Palette.sage },
-  accountEmail: { fontSize: 13.5, fontWeight: '600', color: Palette.ink, flex: 1 },
+  connectedDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: Palette.secondary },
+  accountEmail: { fontFamily: Fonts.bodyMedium, fontSize: 14, color: Palette.onSurface, flex: 1 },
   disconnectMini: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: Palette.crimsonSoft,
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.errorContainer,
+    justifyContent: 'center',
   },
-  disconnectMiniText: { fontSize: 12, fontWeight: '700', color: Palette.crimson },
-  progressPanel: {
-    marginTop: 4,
-    padding: 12,
-    borderRadius: Radii.md,
-    backgroundColor: Palette.surfaceMuted,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    gap: 8,
-  },
+  disconnectMiniText: { fontFamily: Fonts.bodySemiBold, fontSize: 12, color: Palette.error },
+  progressPanel: { gap: 8 },
   progressHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
   },
-  progressStage: { flex: 1, fontSize: 13, fontWeight: '600', color: Palette.inkSecondary },
+  progressStage: { flex: 1, fontFamily: Fonts.bodySemiBold, fontSize: 13, color: Palette.onSurface },
   progressPct: {
+    fontFamily: Fonts.bodyBold,
     fontSize: 13,
-    fontWeight: '700',
-    color: Palette.ink,
+    color: Palette.secondary,
     fontVariant: ['tabular-nums'],
   },
   progressTrack: {
-    height: 5,
+    height: 6,
     borderRadius: 999,
-    backgroundColor: Palette.hairline,
+    backgroundColor: Palette.surfaceContainer,
     overflow: 'hidden',
   },
   progressBar: {
     height: '100%',
     borderRadius: 999,
-    backgroundColor: Palette.primary,
+    backgroundColor: Palette.secondary,
   },
-  inboxRow: { flexDirection: 'row', gap: 6, paddingVertical: 2 },
+  inboxRow: { flexDirection: 'row', gap: 8, paddingVertical: 4 },
   input: {
+    minHeight: 44,
     borderWidth: 1,
-    borderColor: Palette.borderStrong,
-    backgroundColor: Palette.surfaceMuted,
+    borderColor: 'rgba(255, 255, 255, 0.65)',
+    backgroundColor: Palette.surfaceLowest95,
     borderRadius: Radii.md,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    fontSize: 14,
-    color: Palette.ink,
-  },
-  manualRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 10 },
-  actionChipBtn: {
-    backgroundColor: Palette.primary,
     paddingHorizontal: 14,
-    paddingVertical: 11.5,
-    borderRadius: Radii.md,
+    paddingVertical: 10,
+    fontFamily: Fonts.body,
+    fontSize: 14,
+    color: Palette.onSurface,
   },
-  actionChipText: { color: Palette.inkInverse, fontWeight: '600', fontSize: 13.5 },
-  emptyText: { fontSize: 13.5, color: Palette.inkMuted, lineHeight: 20, marginTop: 4 },
-  senderRow: {
-    paddingVertical: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Palette.hairline,
-    gap: 9,
+  manualRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 12 },
+  actionChipBtn: {
+    minHeight: 44,
+    backgroundColor: Palette.secondary,
+    paddingHorizontal: 16,
+    borderRadius: Radii.pill,
+    justifyContent: 'center',
   },
-  senderRowFirst: { borderTopWidth: 0, paddingTop: 6 },
-  senderName: { fontSize: 14.5, fontWeight: '600', color: Palette.ink, letterSpacing: -0.15 },
-  senderMeta: { fontSize: 12.5, color: Palette.inkMuted, marginTop: 2, lineHeight: 17 },
+  actionChipText: { fontFamily: Fonts.bodySemiBold, color: Palette.onSecondary, fontSize: 13.5 },
+  emptyText: { fontFamily: Fonts.body, fontSize: 14, color: Palette.secondaryContainer, lineHeight: 20 },
+  senderCard: { gap: 10 },
+  senderName: { fontFamily: Fonts.bodySemiBold, fontSize: 15, color: Palette.onSurface },
+  senderMeta: {
+    fontFamily: Fonts.body,
+    fontSize: 13,
+    color: Palette.onSecondaryContainer,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
   actionPills: { flexDirection: 'row', gap: 8 },
 });
