@@ -1,0 +1,315 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calendar — LifeAdmin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#0F172A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#1D4ED8',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DBEAFE',
+        'light-on-secondary-container': '#1E3A8A',
+        'light-tertiary': '#C2410C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-error': '#9F1239',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFE4E6',
+        'light-on-error-container': '#881337',
+        'light-background': '#0B0F1A',
+        'light-on-background': '#F8FAFC',
+        'light-surface': '#F8FAFC',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F5F9',
+        'light-surface-container': '#E2E8F0',
+        'light-on-surface': '#0F172A',
+        'light-on-surface-variant': '#334155',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#CBD5E1',
+        'light-mesh-navy': '#0B0F1A',
+        'light-mesh-teal': '#1D4ED8',
+        'light-mesh-sand': '#FB923C',
+        'dark-primary': '#93C5FD',
+        'dark-on-primary': '#0F172A',
+        'dark-surface': '#0F172A',
+        'dark-on-surface': '#F8FAFC',
+        'dark-on-surface-variant': '#CBD5E1',
+        'dark-outline': '#64748B',
+        'dark-outline-variant': '#334155',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '20px',
+        'xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Alata"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.4px', fontWeight: '400' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '400' }],
+        'title-lg': ['17px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .mesh-canvas-vibrant {
+      background-color: #0B0F1A;
+      background-image:
+        radial-gradient(at 10% 12%, rgba(29, 78, 216, 0.85) 0px, transparent 52%),
+        radial-gradient(at 90% 18%, rgba(251, 146, 60, 0.62) 0px, transparent 48%),
+        radial-gradient(at 82% 62%, rgba(99, 102, 241, 0.65) 0px, transparent 52%),
+        radial-gradient(at 14% 58%, rgba(244, 63, 94, 0.48) 0px, transparent 48%),
+        radial-gradient(at 50% 88%, rgba(15, 23, 42, 0.92) 0px, transparent 55%);
+    }
+  </style>
+</head>
+<body class="bg-light-mesh-navy font-body antialiased">
+  <div class="min-h-[884px] max-w-[390px] mx-auto mesh-canvas-vibrant flex flex-col pb-28 relative" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Header (Quick-Add instead of redundant Settings gear) -->
+    <header class="px-page-margin pt-gutter-xl pb-gutter-lg flex items-center justify-between gap-gutter-md">
+      <div>
+        <p class="font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">Schedule</p>
+        <h1 class="font-display text-display-lg-mobile text-light-on-background mt-0.5" data-design-text-token="display-lg-mobile">Calendar</h1>
+      </div>
+      <a href="../lifeadmin-quick-add/QuickAdd.html" aria-label="Add event or due date" class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full bg-light-secondary text-light-on-secondary border border-light-secondary-container/50 shadow-sm hover:opacity-90 transition-opacity duration-state-change">
+        <span class="material-symbols-outlined text-[22px]" aria-hidden="true">add</span>
+      </a>
+    </header>
+
+    <!-- Main Content -->
+    <main class="px-page-margin flex-1 flex flex-col gap-gutter-lg">
+
+      <!-- Monthly Calendar Glass Card -->
+      <section class="p-gutter-lg rounded-lg bg-light-mesh-navy/55 backdrop-blur-xl border border-light-surface-container-lowest/35 shadow-[0_12px_36px_rgba(11,15,26,0.32)] flex flex-col gap-gutter-md">
+        <header class="flex items-center justify-between">
+          <button type="button" aria-label="Previous month" class="min-w-[44px] min-h-[44px] rounded-full bg-light-mesh-navy/60 border border-light-surface-container-lowest/35 flex items-center justify-center text-light-on-background hover:bg-light-surface-container-lowest/20 transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_left</span>
+          </button>
+          <h2 class="font-headline text-title-lg text-light-on-background" data-design-text-token="title-lg">December 2026</h2>
+          <button type="button" aria-label="Next month" class="min-w-[44px] min-h-[44px] rounded-full bg-light-mesh-navy/60 border border-light-surface-container-lowest/35 flex items-center justify-center text-light-on-background hover:bg-light-surface-container-lowest/20 transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">chevron_right</span>
+          </button>
+        </header>
+
+        <!-- Weekday Headers -->
+        <div class="grid grid-cols-7 text-center">
+          <span class="font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">S</span>
+          <span class="font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">M</span>
+          <span class="font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">T</span>
+          <span class="font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">W</span>
+          <span class="font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">T</span>
+          <span class="font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">F</span>
+          <span class="font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">S</span>
+        </div>
+
+        <!-- Calendar Days Grid (Color-tinted due dates on dark frosted glass) -->
+        <div class="grid grid-cols-7 gap-1 text-center tabular-nums">
+          <span></span><span></span>
+          <button type="button" data-day-btn data-day-label="Tue, Dec 1" data-day-event="Payday · Household Budget" data-day-meta="Event · Recurring" data-day-tone="cobalt" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-secondary/30 hover:bg-light-secondary/45 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">1</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-light-secondary-container"></span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Wed, Dec 2" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full hover:bg-light-surface-container-lowest/15 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">2</span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Thu, Dec 3" data-day-event="Rogers Monthly Bill ($80.50)" data-day-meta="Overdue · 6 days" data-day-tone="rose" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-error/35 border border-light-error-container/50 hover:bg-light-error/50 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-error-container" data-design-text-token="title-md">3</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-light-error-container"></span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Fri, Dec 4" data-day-event="Submit Dental Claim" data-day-meta="Task · Completed" data-day-tone="teal" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-secondary/30 hover:bg-light-secondary/45 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">4</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-light-secondary-container"></span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Sat, Dec 5" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full hover:bg-light-surface-container-lowest/15 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">5</span>
+          </button>
+
+          <button type="button" data-day-btn data-day-label="Sun, Dec 6" data-day-event="Renew Ontario Health Card" data-day-meta="Bill / Due · Completed" data-day-tone="coral" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-mesh-sand/25 border border-light-mesh-sand/45 hover:bg-light-mesh-sand/40 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">6</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-light-mesh-sand"></span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Mon, Dec 7" data-day-event="School Assembly" data-day-meta="Event · Family" data-day-tone="cobalt" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-secondary/30 hover:bg-light-secondary/45 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">7</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-light-secondary-container"></span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Tue, Dec 8" data-day-event="City Water &amp; Sewer ($64.20)" data-day-meta="Bill / Due · Paid" data-day-tone="coral" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-mesh-sand/25 border border-light-mesh-sand/45 hover:bg-light-mesh-sand/40 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">8</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-light-mesh-sand"></span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Wed, Dec 9" data-day-event="Chair Yoga Resumes" data-day-meta="Event · Pending" data-day-tone="cobalt" aria-current="date" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-secondary text-light-on-secondary shadow-sm">
+            <span class="font-body text-title-md" data-design-text-token="title-md">9</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-light-secondary-container"></span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Thu, Dec 10" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full hover:bg-light-surface-container-lowest/15 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">10</span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Fri, Dec 11" data-day-event="NB Power Utility Bill ($142.80)" data-day-meta="Bill / Due · In 2 days" data-day-tone="coral" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-mesh-sand/25 border border-light-mesh-sand/45 hover:bg-light-mesh-sand/40 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">11</span>
+            <span class="w-1.5 h-1.5 rounded-full bg-light-mesh-sand"></span>
+          </button>
+          <button type="button" data-day-btn data-day-label="Sat, Dec 12" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full hover:bg-light-surface-container-lowest/15 transition-colors duration-state-change">
+            <span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">12</span>
+          </button>
+
+          <button type="button" data-day-btn data-day-label="Sun, Dec 13" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">13</span></button>
+          <button type="button" data-day-btn data-day-label="Mon, Dec 14" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">14</span></button>
+          <button type="button" data-day-btn data-day-label="Tue, Dec 15" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">15</span></button>
+          <button type="button" data-day-btn data-day-label="Wed, Dec 16" data-day-event="Fiber Internet ($89.99)" data-day-meta="Bill / Due · Upcoming" data-day-tone="coral" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-mesh-sand/25 border border-light-mesh-sand/45 hover:bg-light-mesh-sand/40"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">16</span><span class="w-1.5 h-1.5 rounded-full bg-light-mesh-sand"></span></button>
+          <button type="button" data-day-btn data-day-label="Thu, Dec 17" data-day-event="Dentist Checkup" data-day-meta="Event · Family" data-day-tone="cobalt" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-secondary/30 hover:bg-light-secondary/45"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">17</span><span class="w-1.5 h-1.5 rounded-full bg-light-secondary-container"></span></button>
+          <button type="button" data-day-btn data-day-label="Fri, Dec 18" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">18</span></button>
+          <button type="button" data-day-btn data-day-label="Sat, Dec 19" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">19</span></button>
+
+          <button type="button" data-day-btn data-day-label="Sun, Dec 20" data-day-event="Family Dinner" data-day-meta="Event · Shared" data-day-tone="cobalt" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-secondary/30 hover:bg-light-secondary/45"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">20</span><span class="w-1.5 h-1.5 rounded-full bg-light-secondary-container"></span></button>
+          <button type="button" data-day-btn data-day-label="Mon, Dec 21" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">21</span></button>
+          <button type="button" data-day-btn data-day-label="Tue, Dec 22" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">22</span></button>
+          <button type="button" data-day-btn data-day-label="Wed, Dec 23" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">23</span></button>
+          <button type="button" data-day-btn data-day-label="Thu, Dec 24" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">24</span></button>
+          <button type="button" data-day-btn data-day-label="Fri, Dec 25" data-day-event="Holiday Auto-Pay Check" data-day-meta="Bill / Due · Reminder" data-day-tone="coral" class="min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-full bg-light-mesh-sand/25 border border-light-mesh-sand/45 hover:bg-light-mesh-sand/40"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">25</span><span class="w-1.5 h-1.5 rounded-full bg-light-mesh-sand"></span></button>
+          <button type="button" data-day-btn data-day-label="Sat, Dec 26" class="min-h-[44px] flex items-center justify-center rounded-full hover:bg-light-surface-container-lowest/15"><span class="font-body text-title-md text-light-on-background" data-design-text-token="title-md">26</span></button>
+        </div>
+
+        <!-- Legend -->
+        <footer class="pt-gutter-sm border-t border-light-surface-container-lowest/20 flex items-center justify-center gap-gutter-lg">
+          <span class="inline-flex items-center gap-1.5 font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">
+            <span class="w-2 h-2 rounded-full bg-light-secondary-container"></span> Event
+          </span>
+          <span class="inline-flex items-center gap-1.5 font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">
+            <span class="w-2 h-2 rounded-full bg-light-mesh-sand"></span> Bill / Due
+          </span>
+          <span class="inline-flex items-center gap-1.5 font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">
+            <span class="w-2 h-2 rounded-full bg-light-error-container"></span> Overdue
+          </span>
+        </footer>
+      </section>
+
+      <!-- Selected Day & Next 7 Days Glass Card -->
+      <section class="p-gutter-lg rounded-lg bg-light-mesh-navy/55 backdrop-blur-xl border border-light-surface-container-lowest/35 shadow-[0_12px_36px_rgba(11,15,26,0.32)] flex flex-col gap-gutter-md">
+        <header class="flex items-center justify-between">
+          <h2 id="selected-day-title" class="font-headline text-title-lg text-light-on-background" data-design-text-token="title-lg">Wed, Dec 9</h2>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md shadow-sm" data-design-text-token="label-md">Next 7d · 3 items</span>
+        </header>
+
+        <a id="selected-day-card" href="../lifeadmin-detail/ObligationDetail.html" class="p-gutter-md rounded-md bg-gradient-to-r from-light-surface-container-lowest/95 to-light-secondary-container/95 border border-light-secondary/40 shadow-sm min-h-[44px] flex items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm min-w-0">
+            <span class="w-8 h-8 rounded-full bg-light-secondary text-light-on-secondary flex items-center justify-center flex-shrink-0 shadow-sm">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">event</span>
+            </span>
+            <div class="min-w-0">
+              <p id="selected-day-event" class="font-body text-title-md text-light-on-surface text-pretty" data-design-text-token="title-md">Chair Yoga Resumes</p>
+              <p id="selected-day-meta" class="font-body text-body-sm text-light-on-secondary-container mt-0.5" data-design-text-token="body-sm">Event · Pending</p>
+            </div>
+          </div>
+          <span class="material-symbols-outlined text-[18px] text-light-secondary flex-shrink-0" aria-hidden="true">chevron_right</span>
+        </a>
+      </section>
+
+    </main>
+
+    <!-- Bottom Frosted Glass Navigation -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 inset-x-0 z-20 max-w-[390px] mx-auto bg-light-mesh-navy/75 backdrop-blur-xl border-t border-light-surface-container-lowest/30 px-gutter-sm py-gutter-xs">
+      <div class="grid grid-cols-5 items-center">
+        <a href="../lifeadmin-home/Home.html" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-on-background/75 hover:text-light-on-background transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">home</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Home</span>
+        </a>
+        <a href="Calendar.html" aria-current="page" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-secondary-container">
+          <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">calendar_month</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Calendar</span>
+        </a>
+        <a href="../lifeadmin-tasks/Tasks.html" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-on-background/75 hover:text-light-on-background transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">check_circle</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Tasks</span>
+        </a>
+        <a href="../lifeadmin-bills/Bills.html" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-on-background/75 hover:text-light-on-background transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">credit_card</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Bills</span>
+        </a>
+        <a href="../lifeadmin-settings/Settings.html" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-on-background/75 hover:text-light-on-background transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">tune</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Settings</span>
+        </a>
+      </div>
+    </nav>
+
+  </div>
+  <script>
+    (function () {
+      const dayButtons = document.querySelectorAll('[data-day-btn]');
+      const dayTitle = document.getElementById('selected-day-title');
+      const dayEvent = document.getElementById('selected-day-event');
+      const dayMeta = document.getElementById('selected-day-meta');
+      const dayCard = document.getElementById('selected-day-card');
+
+      dayButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          dayButtons.forEach((b) => {
+            b.classList.remove('ring-2', 'ring-light-surface-container-lowest', 'shadow-sm');
+          });
+          btn.classList.add('ring-2', 'ring-light-surface-container-lowest', 'shadow-sm');
+
+          const label = btn.getAttribute('data-day-label') || 'Selected Day';
+          const eventTitle = btn.getAttribute('data-day-event') || 'No items scheduled';
+          const eventMeta = btn.getAttribute('data-day-meta') || 'Tap + to add a reminder';
+
+          if (dayTitle) dayTitle.textContent = label;
+          if (dayEvent) dayEvent.textContent = eventTitle;
+          if (dayMeta) dayMeta.textContent = eventMeta;
+          if (dayCard) {
+            dayCard.classList.toggle('opacity-75', !btn.hasAttribute('data-day-event'));
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

@@ -1,0 +1,367 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bills — LifeAdmin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#0F172A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#1D4ED8',
+        'light-on-primary-container': '#FFFFFF',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DBEAFE',
+        'light-on-secondary-container': '#1E3A8A',
+        'light-tertiary': '#C2410C',
+        'light-on-tertiary': '#FFFFFF',
+        'light-error': '#9F1239',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFE4E6',
+        'light-on-error-container': '#881337',
+        'light-background': '#0B0F1A',
+        'light-on-background': '#F8FAFC',
+        'light-surface': '#F8FAFC',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F5F9',
+        'light-surface-container': '#E2E8F0',
+        'light-on-surface': '#0F172A',
+        'light-on-surface-variant': '#334155',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#CBD5E1',
+        'light-mesh-navy': '#0B0F1A',
+        'light-mesh-teal': '#1D4ED8',
+        'light-mesh-sand': '#FB923C',
+        'dark-primary': '#93C5FD',
+        'dark-on-primary': '#0F172A',
+        'dark-surface': '#0F172A',
+        'dark-on-surface': '#F8FAFC',
+        'dark-on-surface-variant': '#CBD5E1',
+        'dark-outline': '#64748B',
+        'dark-outline-variant': '#334155',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '20px',
+        'xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Alata"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.4px', fontWeight: '400' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '400' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '400' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.1px', fontWeight: '400' }],
+        'title-lg': ['17px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .mesh-canvas-vibrant {
+      background-color: #0B0F1A;
+      background-image:
+        radial-gradient(at 10% 12%, rgba(29, 78, 216, 0.85) 0px, transparent 52%),
+        radial-gradient(at 90% 18%, rgba(251, 146, 60, 0.62) 0px, transparent 48%),
+        radial-gradient(at 82% 62%, rgba(99, 102, 241, 0.65) 0px, transparent 52%),
+        radial-gradient(at 14% 58%, rgba(244, 63, 94, 0.48) 0px, transparent 48%),
+        radial-gradient(at 50% 88%, rgba(15, 23, 42, 0.92) 0px, transparent 55%);
+    }
+  </style>
+</head>
+<body class="bg-light-mesh-navy font-body antialiased">
+  <div class="min-h-[884px] max-w-[390px] mx-auto mesh-canvas-vibrant flex flex-col pb-28 relative" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Header (Quick-Add instead of redundant Settings gear) -->
+    <header class="px-page-margin pt-gutter-xl pb-gutter-lg flex items-center justify-between gap-gutter-md">
+      <div>
+        <p class="font-label text-label-md text-light-secondary-container" data-design-text-token="label-md">Payments &amp; Renewals</p>
+        <h1 class="font-display text-display-lg-mobile text-light-on-background mt-0.5" data-design-text-token="display-lg-mobile">Bills</h1>
+      </div>
+      <a href="../lifeadmin-quick-add/QuickAdd.html" aria-label="Add bill" class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full bg-light-secondary text-light-on-secondary border border-light-secondary-container/50 shadow-sm hover:opacity-90 transition-opacity duration-state-change">
+        <span class="material-symbols-outlined text-[22px]" aria-hidden="true">add</span>
+      </a>
+    </header>
+
+    <!-- Main Content -->
+    <main class="px-page-margin flex-1 flex flex-col gap-gutter-lg">
+
+      <!-- Due This Month Hero Glass Card -->
+      <section class="p-gutter-lg rounded-lg bg-light-mesh-navy/55 backdrop-blur-xl border border-light-surface-container-lowest/35 shadow-[0_12px_36px_rgba(11,15,26,0.32)] flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span class="font-label text-label-md text-light-secondary-container tracking-wide" data-design-text-token="label-md">DUE THIS MONTH · CAD</span>
+          <span class="inline-flex items-center px-gutter-md py-1 rounded-full bg-light-error-container text-light-error font-label text-label-md tabular-nums shadow-sm" data-design-text-token="label-md">3 overdue</span>
+        </div>
+        <p class="font-display text-display-lg-mobile text-light-on-background tabular-nums" data-design-text-token="display-lg-mobile">$473.34</p>
+        <p class="font-body text-body-sm text-light-secondary-container text-pretty" data-design-text-token="body-sm">Tracked privately from approved email notices — no bank logins required.</p>
+      </section>
+
+      <!-- Segmented Tabs -->
+      <div class="p-1 rounded-full bg-light-mesh-navy/60 backdrop-blur-xl border border-light-surface-container-lowest/35 grid grid-cols-4 gap-1">
+        <button type="button" data-tab="upcoming" aria-pressed="true" class="bill-tab-btn min-h-[44px] rounded-full bg-light-secondary text-light-on-secondary font-label text-label-md shadow-sm transition-colors duration-state-change">
+          <span data-design-text-token="label-md">Upcoming</span>
+        </button>
+        <button type="button" data-tab="overdue" aria-pressed="false" class="bill-tab-btn min-h-[44px] rounded-full text-light-on-background font-label text-label-md hover:bg-light-surface-container-lowest/15 transition-colors duration-state-change">
+          <span data-design-text-token="label-md">Overdue · 3</span>
+        </button>
+        <button type="button" data-tab="renewals" aria-pressed="false" class="bill-tab-btn min-h-[44px] rounded-full text-light-on-background font-label text-label-md hover:bg-light-surface-container-lowest/15 transition-colors duration-state-change">
+          <span data-design-text-token="label-md">Renewals</span>
+        </button>
+        <button type="button" data-tab="paid" aria-pressed="false" class="bill-tab-btn min-h-[44px] rounded-full text-light-on-background font-label text-label-md hover:bg-light-surface-container-lowest/15 transition-colors duration-state-change">
+          <span data-design-text-token="label-md">Paid</span>
+        </button>
+      </div>
+
+      <!-- Upcoming Bills Panel -->
+      <section data-panel="upcoming" class="bill-panel p-gutter-lg rounded-lg bg-light-mesh-navy/55 backdrop-blur-xl border border-light-surface-container-lowest/35 shadow-[0_12px_36px_rgba(11,15,26,0.32)] flex flex-col gap-gutter-md">
+        <header class="flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="w-9 h-9 rounded-full bg-gradient-to-br from-light-mesh-sand to-light-secondary text-light-on-secondary flex items-center justify-center shadow-sm">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">receipt_long</span>
+            </span>
+            <h2 class="font-headline text-title-lg text-light-on-background" data-design-text-token="title-lg">Upcoming</h2>
+          </div>
+          <span id="bills-upcoming-pill" class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md tabular-nums shadow-sm" data-design-text-token="label-md">2 due</span>
+        </header>
+
+        <div class="flex flex-col gap-gutter-sm">
+          <div data-bill-row class="p-gutter-md rounded-md bg-gradient-to-r from-light-surface-container-lowest/95 to-light-secondary-container/95 border border-light-secondary/40 shadow-sm flex items-center justify-between gap-gutter-sm transition-opacity duration-state-change">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <button type="button" data-check-btn aria-pressed="false" aria-label="Mark NB Power Utility Bill paid" class="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center flex-shrink-0">
+                <span data-check-circle class="w-6 h-6 rounded-full border-2 border-light-secondary bg-light-surface-container-lowest/90 flex items-center justify-center transition-colors duration-state-change" data-default-classes="border-light-secondary bg-light-surface-container-lowest/90">
+                  <span data-check-icon class="material-symbols-outlined text-[15px] text-light-on-secondary hidden" aria-hidden="true">check</span>
+                </span>
+              </button>
+              <div class="min-w-0">
+                <p data-item-title class="font-body text-title-md text-light-on-surface text-pretty" data-design-text-token="title-md">NB Power Utility Bill</p>
+                <p data-item-meta class="font-body text-body-sm text-light-on-secondary-container mt-0.5 tabular-nums flex items-center gap-1" data-design-text-token="body-sm">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">electric_bolt</span>
+                  <span>NB Power · Due Dec 11</span>
+                </p>
+              </div>
+            </div>
+            <a href="../lifeadmin-detail/ObligationDetail.html" data-item-amount class="flex items-center gap-1 min-h-[44px] pl-1 flex-shrink-0">
+              <span class="px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 font-body text-title-md text-light-on-surface tabular-nums shadow-sm" data-design-text-token="title-md">$348.00</span>
+              <span class="material-symbols-outlined text-[18px] text-light-secondary" aria-hidden="true">chevron_right</span>
+            </a>
+          </div>
+
+          <div data-bill-row class="p-gutter-md rounded-md bg-gradient-to-r from-light-surface-container-lowest/95 to-light-secondary-container/95 border border-light-secondary/40 shadow-sm flex items-center justify-between gap-gutter-sm transition-opacity duration-state-change">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <button type="button" data-check-btn aria-pressed="false" aria-label="Mark Wealthsimple Credit Card Statement paid" class="min-w-[44px] min-h-[44px] -ml-2 flex items-center justify-center flex-shrink-0">
+                <span data-check-circle class="w-6 h-6 rounded-full border-2 border-light-secondary bg-light-surface-container-lowest/90 flex items-center justify-center transition-colors duration-state-change" data-default-classes="border-light-secondary bg-light-surface-container-lowest/90">
+                  <span data-check-icon class="material-symbols-outlined text-[15px] text-light-on-secondary hidden" aria-hidden="true">check</span>
+                </span>
+              </button>
+              <div class="min-w-0">
+                <p data-item-title class="font-body text-title-md text-light-on-surface text-pretty" data-design-text-token="title-md">Wealthsimple Credit Card Statement</p>
+                <p data-item-meta class="font-body text-body-sm text-light-on-secondary-container mt-0.5 tabular-nums flex items-center gap-1" data-design-text-token="body-sm">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">credit_card</span>
+                  <span>Wealthsimple · Due Dec 16</span>
+                </p>
+              </div>
+            </div>
+            <a href="../lifeadmin-detail/ObligationDetail.html" data-item-amount class="flex items-center gap-1 min-h-[44px] pl-1 flex-shrink-0">
+              <span class="px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 font-body text-title-md text-light-on-surface tabular-nums shadow-sm" data-design-text-token="title-md">$44.84</span>
+              <span class="material-symbols-outlined text-[18px] text-light-secondary" aria-hidden="true">chevron_right</span>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Overdue Bills Panel -->
+      <section data-panel="overdue" class="bill-panel hidden p-gutter-lg rounded-lg bg-light-mesh-navy/55 backdrop-blur-xl border border-light-surface-container-lowest/35 shadow-[0_12px_36px_rgba(11,15,26,0.32)] flex flex-col gap-gutter-md">
+        <header class="flex items-center justify-between">
+          <h2 class="font-headline text-title-lg text-light-on-background" data-design-text-token="title-lg">Overdue</h2>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-light-error-container text-light-error font-label text-label-md tabular-nums shadow-sm" data-design-text-token="label-md">3 overdue</span>
+        </header>
+        <div class="flex flex-col gap-gutter-sm">
+          <div class="p-gutter-md rounded-md bg-gradient-to-r from-light-surface-container-lowest/95 to-light-error-container/95 border border-light-error/35 shadow-sm flex items-center justify-between gap-gutter-md">
+            <div class="min-w-0">
+              <p class="font-body text-title-md text-light-on-surface" data-design-text-token="title-md">NB Power Electricity Bill</p>
+              <p class="font-body text-body-sm text-light-error mt-0.5" data-design-text-token="body-sm">Oct statement · 59d overdue</p>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 font-body text-title-md text-light-on-surface tabular-nums shadow-sm" data-design-text-token="title-md">$348.00</span>
+          </div>
+          <div class="p-gutter-md rounded-md bg-gradient-to-r from-light-surface-container-lowest/95 to-light-error-container/95 border border-light-error/35 shadow-sm flex items-center justify-between gap-gutter-md">
+            <div class="min-w-0">
+              <p class="font-body text-title-md text-light-on-surface" data-design-text-token="title-md">Rogers Monthly Bill</p>
+              <p class="font-body text-body-sm text-light-error mt-0.5" data-design-text-token="body-sm">Rogers · 6d overdue</p>
+            </div>
+            <span class="px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 font-body text-title-md text-light-on-surface tabular-nums shadow-sm" data-design-text-token="title-md">$80.50</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Renewals Panel -->
+      <section data-panel="renewals" class="bill-panel hidden p-gutter-lg rounded-lg bg-light-mesh-navy/55 backdrop-blur-xl border border-light-surface-container-lowest/35 shadow-[0_12px_36px_rgba(11,15,26,0.32)] flex flex-col gap-gutter-md">
+        <header class="flex items-center justify-between">
+          <h2 class="font-headline text-title-lg text-light-on-background" data-design-text-token="title-lg">Renewals</h2>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md tabular-nums shadow-sm" data-design-text-token="label-md">1 active</span>
+        </header>
+        <a href="../lifeadmin-detail/ObligationDetail.html" class="p-gutter-md rounded-md bg-gradient-to-r from-light-surface-container-lowest/95 to-light-secondary-container/95 border border-light-secondary/40 shadow-sm flex items-center justify-between gap-gutter-md">
+          <div>
+            <p class="font-body text-title-md text-light-on-surface" data-design-text-token="title-md">Wealthsimple USD accounts subscription</p>
+            <p class="font-body text-body-sm text-light-on-secondary-container mt-0.5" data-design-text-token="body-sm">Monthly · Auto-renews</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 font-body text-title-md text-light-on-surface tabular-nums shadow-sm" data-design-text-token="title-md">$0.00</span>
+        </a>
+      </section>
+
+      <!-- Paid Panel -->
+      <section data-panel="paid" class="bill-panel hidden p-gutter-lg rounded-lg bg-light-mesh-navy/55 backdrop-blur-xl border border-light-surface-container-lowest/35 shadow-[0_12px_36px_rgba(11,15,26,0.32)] flex flex-col gap-gutter-md">
+        <header class="flex items-center justify-between">
+          <h2 class="font-headline text-title-lg text-light-on-background" data-design-text-token="title-lg">Paid this month</h2>
+          <span class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md tabular-nums shadow-sm" data-design-text-token="label-md">1 paid</span>
+        </header>
+        <div class="p-gutter-md rounded-md bg-gradient-to-r from-light-surface-container-lowest/90 to-light-secondary-container/85 border border-light-secondary/30 shadow-sm flex items-center justify-between gap-gutter-md">
+          <div>
+            <p class="font-body text-title-md text-light-on-surface-variant line-through" data-design-text-token="title-md">City Water &amp; Sewer</p>
+            <p class="font-body text-body-sm text-light-on-secondary-container mt-0.5" data-design-text-token="body-sm">Paid Dec 2</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-light-surface-container-lowest/90 font-body text-title-md text-light-on-surface-variant tabular-nums shadow-sm" data-design-text-token="title-md">$64.20</span>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Frosted Glass Navigation -->
+    <nav aria-label="Primary navigation" class="fixed bottom-0 inset-x-0 z-20 max-w-[390px] mx-auto bg-light-mesh-navy/75 backdrop-blur-xl border-t border-light-surface-container-lowest/30 px-gutter-sm py-gutter-xs">
+      <div class="grid grid-cols-5 items-center">
+        <a href="../lifeadmin-home/Home.html" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-on-background/75 hover:text-light-on-background transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">home</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Home</span>
+        </a>
+        <a href="../lifeadmin-calendar/Calendar.html" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-on-background/75 hover:text-light-on-background transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">calendar_month</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Calendar</span>
+        </a>
+        <a href="../lifeadmin-tasks/Tasks.html" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-on-background/75 hover:text-light-on-background transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">check_circle</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Tasks</span>
+        </a>
+        <a href="Bills.html" aria-current="page" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-secondary-container">
+          <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">credit_card</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Bills</span>
+        </a>
+        <a href="../lifeadmin-settings/Settings.html" class="min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-light-on-background/75 hover:text-light-on-background transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">tune</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Settings</span>
+        </a>
+      </div>
+    </nav>
+
+  </div>
+  <script>
+    (function () {
+      const tabButtons = document.querySelectorAll('.bill-tab-btn');
+      const panels = document.querySelectorAll('.bill-panel');
+      const inactiveClasses = ['text-light-on-background', 'hover:bg-light-surface-container-lowest/15'];
+
+      tabButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-tab');
+          tabButtons.forEach((b) => {
+            const isSelected = b === btn;
+            b.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+            b.classList.toggle('bg-light-secondary', isSelected);
+            b.classList.toggle('text-light-on-secondary', isSelected);
+            b.classList.toggle('shadow-sm', isSelected);
+            inactiveClasses.forEach((cls) => b.classList.toggle(cls, !isSelected));
+          });
+          panels.forEach((panel) => {
+            const matches = panel.getAttribute('data-panel') === target;
+            panel.classList.toggle('hidden', !matches);
+          });
+        });
+      });
+
+      const checkBtns = document.querySelectorAll('[data-check-btn]');
+      const upcomingPill = document.getElementById('bills-upcoming-pill');
+
+      checkBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextState = btn.getAttribute('aria-pressed') !== 'true';
+          btn.setAttribute('aria-pressed', nextState ? 'true' : 'false');
+
+          const circle = btn.querySelector('[data-check-circle]');
+          const icon = btn.querySelector('[data-check-icon]');
+          const row = btn.closest('[data-bill-row]');
+          const title = row ? row.querySelector('[data-item-title]') : null;
+          const meta = row ? row.querySelector('[data-item-meta]') : null;
+          const amount = row ? row.querySelector('[data-item-amount]') : null;
+
+          if (circle) {
+            const defaults = (circle.getAttribute('data-default-classes') || '').split(' ').filter(Boolean);
+            if (nextState) {
+              defaults.forEach((cls) => circle.classList.remove(cls));
+              circle.classList.add('border-light-secondary', 'bg-light-secondary');
+            } else {
+              circle.classList.remove('border-light-secondary', 'bg-light-secondary');
+              defaults.forEach((cls) => circle.classList.add(cls));
+            }
+          }
+          if (icon) icon.classList.toggle('hidden', !nextState);
+          if (title) {
+            title.classList.toggle('line-through', nextState);
+            title.classList.toggle('opacity-60', nextState);
+          }
+          if (meta) meta.classList.toggle('opacity-60', nextState);
+          if (amount) amount.classList.toggle('opacity-60', nextState);
+
+          let remaining = 0;
+          checkBtns.forEach((b) => {
+            if (b.getAttribute('aria-pressed') !== 'true') remaining += 1;
+          });
+          if (upcomingPill) {
+            upcomingPill.textContent = remaining === 0 ? 'All paid' : remaining + ' due';
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
